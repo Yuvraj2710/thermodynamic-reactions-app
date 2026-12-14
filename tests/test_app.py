@@ -16,6 +16,7 @@ pytest.importorskip("streamlit")
 pytest.importorskip("pdoc")
 
 from streamlit.testing.v1 import AppTest
+from streamlit.testing.v1.element_tree import Block
 
 import reactions as rx
 
@@ -283,6 +284,35 @@ def test_a_column_setting_shows_the_group_its_script_writes():
     namespace, _, _ = me.run_script(me.python_script(me.normalise(me.Options(setting="cross_phase"))),
                                     main=False)
     assert json.loads(at.json[0].value) == namespace["group"]
+
+
+# ── narrow screens ───────────────────────────────────────────────────────────
+
+def rows(at):
+    """The keys of the widgets in each row of the page that wraps on a narrow screen."""
+    def walk(node):
+        for child in getattr(node, "children", {}).values():
+            if isinstance(child, Block) and child.type == "flex_container":
+                proto = child.proto.flex_container
+                if type(proto).Direction.Name(proto.direction) == "HORIZONTAL" and proto.wrap:
+                    yield [getattr(widget, "key", None) for widget in child.children.values()]
+            yield from walk(child)
+    return list(walk(at._tree))
+
+
+def test_the_rows_of_the_page_wrap_rather_than_squash():
+    at = start()
+    assert not at.main.columns
+    found = rows(at)
+    assert [None, "download_tex", "download_py"] in found   # the share popover, then the downloads
+    assert ["show_description", "show_assumptions", "show_source"] in found
+    assert [f"run_acid_{name}" for name in ("concentration", "salt", "pH", "t_end", "T")] in found
+
+
+def test_long_equations_and_wide_tables_scroll_in_their_own_box():
+    style = start().get("html")[0].proto.body
+    assert re.search(r"\.katex-display \{[^}]*overflow-x: auto", style)
+    assert re.search(r"table \{[^}]*overflow-x: auto", style)
 
 
 # ── the API reference page ───────────────────────────────────────────────────
