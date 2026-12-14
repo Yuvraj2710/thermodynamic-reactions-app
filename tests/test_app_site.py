@@ -98,3 +98,20 @@ def test_command_line_builds_from_a_checkout(tmp_path, capsys):
 def test_a_folder_without_the_package_is_refused(tmp_path):
     with pytest.raises(FileNotFoundError, match="holds no reactions package"):
         build_site.build(tmp_path / "site", tmp_path)
+
+
+def test_page_shows_what_is_loading_until_stlite_takes_over(site):
+    page = (site / "index.html").read_text()
+    root = re.search(r'<div id="root">(.*?)\n  </div>\n', page, re.S)[1]
+    assert 'role="status"' in root
+    assert "Thermodynamic reactions" in root and "Loading Python" in root
+
+
+def test_loading_page_takes_the_colours_of_the_theme(site):
+    page = (site / "index.html").read_text()
+    colours = build_site.theme_colours()
+    for version in ("light", "dark"):
+        assert colours[version]["backgroundColor"] in page
+        assert colours[version]["primaryColor"] in page
+    assert "@media (prefers-color-scheme: dark)" in page
+    assert "$" not in re.search(r"<style>(.*?)</style>", page, re.S)[1]

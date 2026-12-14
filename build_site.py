@@ -22,6 +22,7 @@ import shutil
 import sys
 import tomllib
 from pathlib import Path
+from string import Template
 
 APP = Path(__file__).resolve().parent
 
@@ -40,6 +41,38 @@ LEFT_OUT = {"streamlit", "thermodynamic-reactions"}
 #: someone viewing the app, without the developer's options.
 SITE_CONFIG = {"client.toolbarMode": "viewer"}
 
+#: Streamlit's colours, where the theme leaves them out.
+STREAMLIT_COLOURS = {
+    "light": {"backgroundColor": "#ffffff", "textColor": "#31333f", "primaryColor": "#ff4b4b"},
+    "dark": {"backgroundColor": "#0e1117", "textColor": "#fafafa", "primaryColor": "#ff4b4b"},
+}
+
+#: The style of the page while stlite loads, in the colours of the app's theme: the
+#: page then turns into the app without a flash of another colour.
+LOADING_STYLE = Template("""\
+    html, body { margin: 0; background: $light_background; color: $light_text; }
+    .loading { box-sizing: border-box; min-height: 100vh; padding: 2rem;
+               display: flex; flex-direction: column; align-items: center;
+               justify-content: center; text-align: center;
+               font-family: "Source Sans Pro", system-ui, sans-serif; }
+    .loading h1 { font-family: "Source Serif Pro", Georgia, serif; font-weight: 600;
+                  font-size: 2rem; margin: 1.25rem 0 0.25rem; }
+    .loading p { margin: 0.25rem 0; max-width: 32rem; line-height: 1.5; }
+    .loading-note { opacity: 0.75; font-size: 0.95rem; }
+    .loading-spinner { width: 2.5rem; height: 2.5rem; border-radius: 50%;
+                       border: 0.25rem solid color-mix(in srgb, $light_primary 20%, transparent);
+                       border-top-color: $light_primary;
+                       animation: spin 0.9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .loading-spinner { animation-duration: 3s; }
+    }
+    @media (prefers-color-scheme: dark) {
+      html, body { background: $dark_background; color: $dark_text; }
+      .loading-spinner { border-color: color-mix(in srgb, $dark_primary 20%, transparent);
+                         border-top-color: $dark_primary; }
+    }""")
+
 #: Where the page finds the files it mounts, relative to itself.
 FILES = "files"
 
@@ -50,10 +83,24 @@ PAGE = """\
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
   <title>Thermodynamic reactions</title>
+  <meta name="color-scheme" content="light dark">
   <link rel="stylesheet" href="{cdn}/stlite.css">
+  <style>
+{style}
+  </style>
 </head>
 <body>
-  <div id="root"></div>
+  <!-- stlite renders the app in place of what #root holds, once its script has loaded:
+       until then a visitor sees what is coming rather than a blank page. -->
+  <div id="root">
+    <div class="loading" role="status" aria-live="polite">
+      <div class="loading-spinner" aria-hidden="true"></div>
+      <h1>Thermodynamic reactions</h1>
+      <p>The equations and API of the thermodynamic-reactions package.</p>
+      <p class="loading-note">Loading Python in your browser. The first visit takes up
+        to a minute; later visits are quicker.</p>
+    </div>
+  </div>
   <noscript>The documentation app runs Python in the browser, which needs JavaScript.</noscript>
   <script type="module">
     import {{ mount }} from "{cdn}/stlite.js";
@@ -152,6 +199,27 @@ def options(files: dict[str, Path]) -> dict:
     }
 
 
+def theme_colours() -> dict[str, dict[str, str]]:
+    """The page, text and primary colours of the light and the dark version of the app's
+    theme: from [theme.light] or [theme.dark] of .streamlit/config.toml, then [theme],
+    then Streamlit's own."""
+    path = APP / ".streamlit" / "config.toml"
+    theme = tomllib.loads(path.read_text()).get("theme", {}) if path.exists() else {}
+    shared = {name: value for name, value in theme.items() if not isinstance(value, dict)}
+    return {version: {name: theme.get(version, {}).get(name, shared.get(name, default))
+                      for name, default in colours.items()}
+            for version, colours in STREAMLIT_COLOURS.items()}
+
+
+def loading_style() -> str:
+    colours = theme_colours()
+    return LOADING_STYLE.substitute(
+        {f"{version}_{short}": colours[version][name]
+         for version in colours
+         for short, name in [("background", "backgroundColor"), ("text", "textColor"),
+                             ("primary", "primaryColor")]})
+
+
 def _script(value) -> str:
     """`value` as JavaScript in an HTML script element."""
     return json.dumps(value, indent=2).replace("<", "\\u003c").replace("\n", "\n    ")
@@ -159,7 +227,8 @@ def _script(value) -> str:
 
 def page(files: dict[str, Path]) -> str:
     """The HTML of the page that runs the app."""
-    return PAGE.format(cdn=CDN, pages=json.dumps(pages()), options=_script(options(files)))
+    return PAGE.format(cdn=CDN, pages=json.dumps(pages()), options=_script(options(files)),
+                       style=loading_style())
 
 
 def build(output: Path, package: Path) -> dict[str, Path]:
