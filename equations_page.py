@@ -3,6 +3,8 @@
 The content comes from model_equations, which the tests check without Streamlit.
 """
 
+from urllib.parse import urlencode
+
 import streamlit as st
 
 import model_equations as me
@@ -68,8 +70,10 @@ def _option(name: str, allowed: dict, values: dict):
 
 
 def setup() -> me.Options:
-    """The setup the sidebar picks, with an option shown only where it applies."""
-    st.session_state.setdefault("setup", {})
+    """The setup the sidebar picks, with an option shown only where it applies. A visit
+    starts at the setup its address names, and the address follows the sidebar."""
+    if "setup" not in st.session_state:
+        st.session_state["setup"] = me.from_query(st.query_params.to_dict())
     defaults = me.Options()
     values: dict = {}
     for heading, names in SIDEBAR:
@@ -83,7 +87,21 @@ def setup() -> me.Options:
                 st.sidebar.subheader(heading)
                 shown = True
             values[name] = _option(name, allowed, values)
-    return me.normalise(me.Options(**values))
+    options = me.normalise(me.Options(**values))
+    query = me.to_query(options)
+    if st.query_params.to_dict() != query:
+        st.query_params.from_dict(query)
+    return options
+
+
+def share(options: me.Options) -> None:
+    """A link to the page at this setup, to copy."""
+    query = me.to_query(options)
+    link = (st.context.url or "") + (f"?{urlencode(query)}" if query else "")
+    with st.popover("Share this setup", icon=":material/link:"):
+        st.caption("The address of the page follows the sidebar: this link opens it at "
+                   "the setup it shows now.")
+        st.code(link, language=None)
 
 
 @st.cache_data(show_spinner=False)
@@ -107,6 +125,7 @@ st.caption("Pick a setup in the sidebar. The page sets out the equations the pac
            "for it, the symbols with the arguments that give them, and a script that builds "
            "the model.")
 st.markdown(me.summary(options))
+share(options)
 
 left, middle, right = st.columns(3)
 describe = left.toggle("Show equation description", value=True, key="show_description")

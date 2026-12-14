@@ -270,3 +270,27 @@ def test_every_part_of_the_latex_documents_compiles_within_the_margins(tmp_path)
     assert result.returncode == 0, result.stdout[-3000:]
     log = (tmp_path / "all.log").read_text(encoding="latin-1")
     assert re.findall(r"Overfull \\hbox.*", log) == []
+
+
+# ── the setup in an address ──────────────────────────────────────────────────
+
+def test_every_setup_comes_back_from_its_address():
+    for options in setups():
+        query = me.to_query(options)
+        assert all(isinstance(value, str) for value in query.values())
+        assert me.normalise(me.Options(**me.from_query(query))) == options
+
+
+def test_the_default_setup_has_an_address_without_a_query():
+    assert me.to_query(me.Options()) == {}
+
+
+def test_an_address_names_only_the_choices_that_differ_from_the_defaults():
+    options = me.normalise(me.Options(setting="liquid", sections=True))
+    assert me.to_query(options) == {"setting": "liquid", "sections": "yes"}
+
+
+def test_an_address_with_unknown_names_or_values_opens_what_it_can():
+    assert me.from_query({"setting": "liquid", "mode": "sideways", "colour": "red",
+                          "programme": "maybe", "sections": "no"}) == {"setting": "liquid",
+                                                                       "sections": False}

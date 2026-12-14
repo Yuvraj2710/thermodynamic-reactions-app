@@ -184,6 +184,45 @@ def normalise(options: Options) -> Options:
     return Options(**values)
 
 
+# ── the setup in an address ──────────────────────────────────────────────────
+
+#: Every value each option can take, in any setup.
+_ALL_VALUES = {
+    "setting": SETTINGS, "reaction": REACTIONS, "mode": MODES, "rate_law": RATE_LAWS,
+    "equilibrium_constant": EQUILIBRIUM_CONSTANTS, "rate_constant": RATE_CONSTANTS,
+    "activity": ACTIVITIES, "ionic_strength": IONIC_STRENGTHS,
+}
+_TRUE, _FALSE = "yes", "no"
+
+
+def to_query(options: Options) -> dict[str, str]:
+    """The query parameters of an address that opens at options: the choices that
+    differ from the defaults, so that the default setup has an address without any."""
+    options, defaults = normalise(options), Options()
+    query = {}
+    for name in OPTION_NAMES:
+        value = getattr(options, name)
+        if value != getattr(defaults, name):
+            query[name] = (_TRUE if value else _FALSE) if isinstance(value, bool) else value
+    return query
+
+
+def from_query(query: dict[str, str]) -> dict:
+    """The choices query parameters name, leaving out what names no choice: a link
+    from an older version of the page, or a mistyped one, opens what it can."""
+    found = {}
+    for name in OPTION_NAMES:
+        value = query.get(name)
+        if value is None:
+            continue
+        if isinstance(getattr(Options(), name), bool):
+            if value in (_TRUE, _FALSE):
+                found[name] = value == _TRUE
+        elif value in _ALL_VALUES[name]:
+            found[name] = value
+    return found
+
+
 def all_options() -> Iterator[Options]:
     """Every distinct setup the choices allow."""
     defaults = Options()
