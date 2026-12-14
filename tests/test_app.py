@@ -181,6 +181,15 @@ def test_an_example_sets_up_the_sidebar(name):
     assert at.sidebar.selectbox(key="example").value is None
 
 
+def test_the_latex_of_each_equation_shows_to_copy():
+    at = start()
+    assert not [code for code in at.main.code if code.language == "latex"]
+    at.toggle(key="show_source").set_value(True).run()
+    assert not at.exception
+    sources = [code.value for code in at.main.code if code.language == "latex"]
+    assert sources == expected_equations(me.Options())
+
+
 def test_running_a_batch_script_shows_what_it_prints():
     at = start()
     at.button(key="run_script").click().run()
