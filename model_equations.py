@@ -1345,7 +1345,38 @@ def _wrap(prefix: str, items: list[str], suffix: str, width: int = 88) -> list[s
     return lines + [line]
 
 
-def _main_code(o: Options) -> list[str]:
+@dataclass(frozen=True)
+class Conditions:
+    """The conditions a batch script runs at, which the page lets a visitor change."""
+
+    concentration: float  # mol/m³ of acetic acid, or of the substrate of an enzyme
+    salt: float           # mol/m³ of sodium chloride
+    pH: float             # at the start
+    t_end: float          # s, the length of the run
+    T: float = T_REF      # K, the temperature the run starts at
+
+
+#: The range the page offers for each condition: a run stays one the package solves.
+CONDITION_LIMITS = {
+    "concentration": (1e-3, 2000.0), "salt": (0.0, 2000.0), "pH": (2.0, 12.0),
+    "t_end": (0.1, 3600.0), "T": (273.15, 363.15),
+}
+
+
+def conditions(options: Options) -> Conditions:
+    """The conditions the script of a batch setup runs at, unless the visitor changes them."""
+    if normalise(options).reaction == "enzymatic":
+        return Conditions(concentration=10.0, salt=100.0, pH=7.0, t_end=60.0)
+    return Conditions(concentration=100.0, salt=100.0, pH=7.0, t_end=10.0)
+
+
+def _proton_code(pH: float) -> str:
+    """The concentration of H+ at a pH, in mol/m³, as the script writes it."""
+    exponent = 3.0 - pH
+    return f"1e{exponent:g}" if exponent == int(exponent) else _num(10.0 ** exponent, 4)
+
+
+def _main_code(o: Options, run: Conditions) -> list[str]:
     if o.column:
         bound = {"bound": ', bound=["B1", "B2"]',
                  "cross_phase": ', bound=["RNa", "R2Ca"], phase_ratio=3.0'}.get(o.setting, "")
@@ -1365,38 +1396,46 @@ def _main_code(o: Options) -> list[str]:
                 + ["", 'if __name__ == "__main__":',
                    "    print(model.species_names)",
                    "    print(json.dumps(group, indent=2))"])
+    c, salt, h = _num(run.concentration), _num(run.salt), _proton_code(run.pH)
+    span = f"(0.0, {_num(run.t_end)})"
     if o.reaction == "enzymatic":
-        solutes = '{"S": 10.0, "P": 0.0, "H+": 1e-4, "Na+": 100.0, "Cl-": 100.0}'
-        span, names = "(0.0, 60.0)", '("S", "P")'
-        about = "10 mM substrate in 100 mM sodium chloride at pH 7"
+        solutes = f'{{"S": {c}, "P": 0.0, "H+": {h}, "Na+": {salt}, "Cl-": {salt}}}'
+        names = '("S", "P")'
+        about = f"{run.concentration:g} mM substrate in {run.salt:g} mM sodium chloride at pH {run.pH:g}"
     else:
-        solutes = '{"HAc": 100.0, "Ac-": 0.0, "H+": 1e-4, "Na+": 100.0, "Cl-": 100.0}'
-        span, names = "(0.0, 10.0)", '("HAc", "Ac-", "H+")'
-        about = "100 mM acetic acid in 100 mM sodium chloride, starting at pH 7"
+        solutes = f'{{"HAc": {c}, "Ac-": 0.0, "H+": {h}, "Na+": {salt}, "Cl-": {salt}}}'
+        names = '("HAc", "Ac-", "H+")'
+        about = (f"{run.concentration:g} mM acetic acid in {run.salt:g} mM sodium chloride, "
+                 f"starting at pH {run.pH:g}")
     lines = ['if __name__ == "__main__":',
              f"    # {about}.",
-             "    # The solution holds the solvent at its pure concentration.",
-             f"    solutes = {solutes}  # mol/m³",
-             "    solution = rx.Solution(water, solutes=solutes)"]
+             "    # The solution holds the solvent at its pure concentration."]
+    start = "T_REF"
+    if run.T != T_REF:
+        start = "T0"
+        lines.append(f"    T0 = {_num(run.T)}  # K, the temperature the run starts at")
+    lines += [f"    solutes = {solutes}  # mol/m³",
+              "    solution = rx.Solution(water, solutes=solutes)"]
     report = [f"    for name in {names}:",
               '        print(f"{name:>4} {result.y[model.species_index[name], -1]:.6g} mol/m³")']
     if o.setting == "energy_balance":
-        exchange = ",\n                         heat_transfer=1e4, T_surroundings=T_REF" if o.heat_exchange else ""
+        exchange = (f",\n                         heat_transfer=1e4, T_surroundings={start}"
+                    if o.heat_exchange else "")
         return lines + [
-            f"    result = rx.simulate(model, solution.c0, t_span={span}, T=T_REF,",
+            f"    result = rx.simulate(model, solution.c0, t_span={span}, T={start},",
             "                         prescribed=solution.prescribed,",
             f'                         solvent_composition={{"water": 1.0}}{exchange})',
         ] + report + ['    print(f"   T {result[\'T\'][-1]:.6f} K")']
-    T = "lambda t: T_REF + 2.0 * t" if o.programme else "T_REF"
+    T = f"lambda t: {start} + 2.0 * t" if o.programme else start
     if o.programme:
-        lines.append("    # The temperature rises by 2 K a second, 20 K over the run")
+        lines.append(f"    # The temperature rises by 2 K a second, {2.0 * run.t_end:g} K over the run")
     if o.kinetic:
         return lines + [
             f"    result = rx.simulate(model, solution.c0, t_span={span}, T={T},",
             "                         prescribed=solution.prescribed)",
         ] + report
     lines += [
-        "    c = rx.solve_equilibrium(model, solution.c0, T=T_REF, prescribed=solution.prescribed)",
+        f"    c = rx.solve_equilibrium(model, solution.c0, T={start}, prescribed=solution.prescribed)",
         f"    for name in {names}:",
         '        print(f"{name:>4} {c[name]:.6g} mol/m³")',
     ]
@@ -1409,9 +1448,12 @@ def _main_code(o: Options) -> list[str]:
     return lines
 
 
-def python_script(options: Options) -> str:
-    """A script that builds the model of a setup and runs it, or writes its solver input."""
+def python_script(options: Options, run: Optional[Conditions] = None) -> str:
+    """A script that builds the model of a setup and runs it, or writes its solver input.
+
+    A batch script runs at the conditions `run`, by default those of conditions()."""
     o = normalise(options)
+    run = run or conditions(o)
     ex = _example(o)
     body = ["R = 8.314462618  # J/(mol K)", "T_REF = 298.15  # K", ""]
     if o.setting not in ("bound", "cross_phase", "liquid"):
@@ -1420,7 +1462,7 @@ def python_script(options: Options) -> str:
     if o.uses_activities and o.setting != "bound":
         body += _activity_code(o) + [""]
     body += _model_code(o) + [""]
-    body += _main_code(o)
+    body += _main_code(o, run)
     text = "\n".join(body)
     imports = []
     if o.column:

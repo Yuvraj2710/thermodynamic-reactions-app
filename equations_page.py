@@ -3,7 +3,7 @@
 The content comes from model_equations, which the tests check without Streamlit.
 """
 
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from urllib.parse import urlencode
 
 import altair as alt
@@ -145,6 +145,56 @@ def run(script: str) -> tuple[str, list[str], "me.Series | None"]:
     return printed, messages, me.series(namespace)
 
 
+#: The conditions of a batch run the page lets a visitor change: label, format and step.
+CONDITIONS = {
+    "concentration": ("{} / (mol/m³)", "%g", 10.0),
+    "salt": ("Sodium chloride / (mol/m³)", "%g", 10.0),
+    "pH": ("pH at the start", "%.2f", 0.5),
+    "t_end": ("Length of the run / s", "%g", 10.0),
+    "T": ("Temperature at the start / K", "%.2f", 5.0),
+}
+
+
+def _condition_keys(options: me.Options) -> dict[str, str]:
+    """The session keys of the conditions: an acid and an enzyme keep their own."""
+    kind = "enzyme" if options.reaction == "enzymatic" else "acid"
+    return {field.name: f"run_{kind}_{field.name}" for field in fields(me.Conditions)}
+
+
+def run_conditions(options: me.Options) -> "me.Conditions | None":
+    """The conditions the visitor has set for the batch run, or None for a column."""
+    if options.column:
+        return None
+    default = me.conditions(options)
+    keys = _condition_keys(options)
+    for name, key in keys.items():
+        st.session_state.setdefault(key, getattr(default, name))
+    return me.Conditions(**{name: st.session_state[key] for name, key in keys.items()})
+
+
+def _restore(options: me.Options) -> None:
+    default = me.conditions(options)
+    for name, key in _condition_keys(options).items():
+        st.session_state[key] = getattr(default, name)
+
+
+def condition_inputs(options: me.Options, run: me.Conditions) -> None:
+    """Inputs for the conditions of the batch run, which the script then runs at."""
+    with st.expander("Conditions of the run", icon=":material/tune:",
+                     expanded=run != me.conditions(options)):
+        st.caption("The script, its download and Run it follow these values.")
+        substance = "Substrate" if options.reaction == "enzymatic" else "Acetic acid"
+        columns = st.columns(len(CONDITIONS))
+        for column, (name, key) in zip(columns, _condition_keys(options).items()):
+            label, format, step = CONDITIONS[name]
+            low, high = me.CONDITION_LIMITS[name]
+            column.number_input(label.format(substance), min_value=low, max_value=high,
+                                step=step, format=format, key=key)
+        st.button("Back to the example's values", icon=":material/undo:",
+                  key="restore_conditions", on_click=_restore, args=(options,),
+                  disabled=run == me.conditions(options))
+
+
 def _ran(script: str) -> None:
     st.session_state["ran"] = script
 
@@ -192,7 +242,8 @@ def show_run(script: str) -> None:
 
 
 options = setup()
-script = me.python_script(options)
+conditions = run_conditions(options)
+script = me.python_script(options, conditions)
 
 st.title("Model equations")
 st.caption("Pick a setup in the sidebar. The page sets out the equations the package solves "
@@ -247,6 +298,8 @@ with symbols_tab:
     st.markdown(me.symbol_table(options))
 
 with python_tab:
+    if conditions is not None:
+        condition_inputs(options, conditions)
     st.code(script, language="python")
     if options.column:
         st.markdown("The group `to_simulator_reaction` writes, which the solver reads:")

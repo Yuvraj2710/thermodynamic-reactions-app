@@ -321,3 +321,51 @@ def test_a_column_script_gives_no_series():
     options = me.EXAMPLES["Column, a temperature per section"]
     namespace, _, _ = me.run_script(me.python_script(options), main=False)
     assert me.series(namespace) is None
+
+
+# ── the conditions of a batch run ────────────────────────────────────────────
+
+CHANGED = me.Conditions(concentration=50.0, salt=20.0, pH=6.0, t_end=5.0, T=310.15)
+
+
+@pytest.mark.parametrize("name", [name for name, options in me.EXAMPLES.items()
+                                  if not options.column])
+def test_a_batch_script_runs_at_the_conditions_it_is_given(name):
+    options = me.EXAMPLES[name]
+    script = me.python_script(options, CHANGED)
+    namespace, _, _ = me.run_script(script)
+    result, model = namespace["result"], namespace["model"]
+    assert result.t[-1] == pytest.approx(CHANGED.t_end)
+    # An equilibrium reaction starts at equilibrium: what it conserves is the total
+    pair = ("S", "P") if options.reaction == "enzymatic" else ("HAc", "Ac-")
+    total = sum(result.y[model.species_index[name], 0] for name in pair)
+    assert total == pytest.approx(CHANGED.concentration)
+    assert result.y[model.species_index["Na+"], 0] == pytest.approx(CHANGED.salt)
+    if options.kinetic:
+        assert result.y[model.species_index["H+"], 0] == pytest.approx(10 ** (3 - CHANGED.pH))
+    assert result["T"][0] == pytest.approx(CHANGED.T)
+
+
+def test_the_default_conditions_give_the_default_script():
+    for options in me.EXAMPLES.values():
+        assert me.python_script(options) == me.python_script(options, me.conditions(options))
+
+
+def test_a_temperature_programme_says_how_far_it_takes_the_run():
+    options = me.Options(reaction="enzymatic", programme=True)
+    assert "120 K over the run" in me.python_script(options)
+    assert "10 K over the run" in me.python_script(options, replace(me.conditions(options),
+                                                                    t_end=5.0))
+
+
+@pytest.mark.parametrize("name", list(me.CONDITION_LIMITS))
+def test_each_default_condition_lies_in_the_range_the_page_offers(name):
+    low, high = me.CONDITION_LIMITS[name]
+    for options in me.EXAMPLES.values():
+        assert low <= getattr(me.conditions(options), name) <= high
+
+
+def test_the_script_writes_the_proton_concentration_of_a_ph():
+    assert me._proton_code(7.0) == "1e-4"
+    assert me._proton_code(3.0) == "1e0"
+    assert float(me._proton_code(7.5)) == pytest.approx(10 ** -4.5, rel=1e-3)
