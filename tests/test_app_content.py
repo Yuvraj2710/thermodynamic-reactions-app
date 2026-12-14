@@ -301,3 +301,23 @@ def test_each_example_is_a_distinct_setup_the_page_offers():
     assert all(me.normalise(options) == options for options in examples)
     assert len(set(examples)) == len(examples)
     assert me.Options() in examples
+
+
+# ── the results of a batch run ───────────────────────────────────────────────
+
+@pytest.mark.parametrize("name", [name for name, options in me.EXAMPLES.items()
+                                  if not options.column])
+def test_a_batch_run_gives_the_series_that_change(name):
+    options = me.EXAMPLES[name]
+    namespace, _, _ = me.run_script(me.python_script(options))
+    found = me.series(namespace)
+    assert found.concentrations and "H2O" not in found.concentrations
+    assert all(len(values) == len(found.t) for values in found.concentrations.values())
+    changes = options.programme or options.setting == "energy_balance"
+    assert (found.temperature is not None) == changes
+
+
+def test_a_column_script_gives_no_series():
+    options = me.EXAMPLES["Column, a temperature per section"]
+    namespace, _, _ = me.run_script(me.python_script(options), main=False)
+    assert me.series(namespace) is None

@@ -204,6 +204,41 @@ def test_the_latex_of_each_equation_shows_to_copy():
     assert sources == expected_equations(me.Options())
 
 
+def charts(at):
+    """The Altair charts of the page, by title, with their specification."""
+    found = {}
+    for chart in at.main.get("vega_lite_chart"):
+        spec = json.loads(chart.proto.spec)
+        found[spec["title"]] = spec
+    return found
+
+
+def test_running_a_batch_plots_the_concentrations():
+    at = start()
+    assert not charts(at)
+    at.button(key="run_script").click().run()
+    assert not at.exception
+    assert set(charts(at)) == {"Concentrations"}
+    csv = at.main.get("download_button")[-1]
+    assert csv.proto.label == "The results as CSV"
+
+
+def test_the_results_stay_through_a_rerun_and_go_with_the_setup():
+    at = start()
+    at.button(key="run_script").click().run()
+    at.toggle(key="log_axis").set_value(True).run()
+    assert charts(at)["Concentrations"]["encoding"]["y"]["scale"] == {"type": "log"}
+    choose(at, "rate_constant", "fixed")
+    assert not charts(at)
+
+
+def test_a_temperature_that_changes_has_a_chart_of_its_own():
+    at = start()
+    at.sidebar.toggle(key="option_programme").set_value(True).run()
+    at.button(key="run_script").click().run()
+    assert set(charts(at)) == {"Concentrations", "Temperature"}
+
+
 def test_running_a_batch_script_shows_what_it_prints():
     at = start()
     at.button(key="run_script").click().run()
