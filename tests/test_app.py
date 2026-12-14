@@ -112,20 +112,34 @@ def test_a_choice_a_setting_rules_out_comes_back_with_a_setting_that_allows_it()
     assert at.sidebar.selectbox(key="option_mode").value == "equil"
 
 
-def test_the_toggles_hide_the_descriptions_and_the_symbols_and_show_the_assumptions():
+def test_the_toggles_hide_the_descriptions_and_show_the_assumptions():
     at = start()
     options = me.Options()
-    description, table = me.sections(options)[0].text, me.symbol_table(options)
+    description = me.sections(options)[0].text
     assumptions = "\n".join(f"- {text}" for text in me.assumptions(options))
-    assert description in texts(at) and table in texts(at)
+    assert description in texts(at)
     assert assumptions not in texts(at)
 
     at.toggle(key="show_description").set_value(False).run()
-    at.toggle(key="show_symbols").set_value(False).run()
     at.toggle(key="show_assumptions").set_value(True).run()
-    assert description not in texts(at) and table not in texts(at)
+    assert description not in texts(at)
     assert assumptions in texts(at)
     assert equations(at) == expected_equations(options)
+
+
+def test_the_page_comes_in_tabs_with_the_downloads_above_them():
+    at = start()
+    options = me.Options()
+    labels = [tab.label for tab in at.tabs]
+    assert [label.split(" ", 1)[1] for label in labels] == ["Equations", "Symbols",
+                                                            "The model in Python"]
+    equations_tab, symbols_tab, python_tab = at.tabs
+    assert [latex.value for latex in equations_tab.latex] == [latex.value for latex in at.main.latex]
+    assert me.symbol_table(options) in [markdown.value for markdown in symbols_tab.markdown]
+    assert python_tab.code[0].value == me.python_script(options).rstrip("\n")
+    assert python_tab.button(key="run_script")
+    # The downloads come before the tabs, so they show without scrolling
+    assert not any(tab.get("download_button") for tab in at.tabs)
 
 
 def test_a_link_opens_the_page_at_its_setup():
