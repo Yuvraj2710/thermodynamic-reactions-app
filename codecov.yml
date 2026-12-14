@@ -1,0 +1,15 @@
+# The checks Codecov puts on a pull request. CI uploads the coverage of the tests,
+# which .coveragerc measures.
+coverage:
+  status:
+    project:
+      default:
+        target: auto      # no lower than the commit the pull request builds on
+        threshold: 1%     # room for rounding
+    patch:
+      default:
+        target: 90%       # of the lines a pull request adds or changes
+
+comment:
+  layout: "diff, files"
+  require_changes: true
