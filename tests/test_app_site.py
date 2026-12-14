@@ -67,8 +67,18 @@ def test_requirements_leave_out_streamlit_and_the_package(site):
 
 def test_settings_are_the_apps(site):
     config = mounted((site / "index.html").read_text())["streamlitConfig"]
-    assert config == {"theme.primaryColor": "#1c69c4", "browser.gatherUsageStats": False,
-                      "client.toolbarMode": "viewer"}
+    assert config["browser.gatherUsageStats"] is False
+    assert config["client.toolbarMode"] == "viewer"
+    # The theme's light and dark tables, inside [theme], come out as Streamlit names them
+    assert config["theme.headingFont"] == "serif"
+    assert config["theme.light.primaryColor"] == "#1c69c4"
+    assert config["theme.dark.backgroundColor"] == "#0e1621"
+    assert not any(isinstance(value, dict) for value in config.values())
+
+
+def test_nested_settings_are_flattened():
+    assert build_site.flatten({"a": {"b": 1, "c": {"d": 2}}, "e": 3}) == {"a.b": 1, "a.c.d": 2,
+                                                                           "e": 3}
 
 
 def test_page_loads_one_pinned_stlite(site):
