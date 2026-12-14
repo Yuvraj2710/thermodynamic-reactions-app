@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# The built site, and the checkout of the package CI makes beside the app
+site/
+thermodynamic-reactions/
+
+# OS
+.DS_Store

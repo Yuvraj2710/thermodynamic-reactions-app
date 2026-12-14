@@ -1,0 +1,88 @@
+name: CI
+
+# Tests the app against the main branch of thermodynamic-reactions and builds the site
+# that runs it in the browser; a push to main also publishes the site to GitHub Pages.
+# The daily run follows the package: a change there that breaks the app fails the run
+# and leaves the published site as it was.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    outputs:
+      package: ${{ steps.package.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: Yuvraj2710/thermodynamic-reactions
+          path: thermodynamic-reactions
+      - id: package
+        name: Note the package's commit, which the site is built from too
+        run: echo "commit=$(git -C thermodynamic-reactions rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install
+        # The checkout then takes the place of the package requirements.txt installs,
+        # so that the tests also read the solver's reaction model from it.
+        run: |
+          python -m pip install -r requirements.txt pytest pyflakes
+          python -m pip install --no-deps -e ./thermodynamic-reactions
+      - name: Lint
+        run: python -m pyflakes *.py tests
+      - name: Run the tests
+        run: python -m pytest -rs tests
+
+  site:
+    name: Build the site
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: Yuvraj2710/thermodynamic-reactions
+          ref: ${{ needs.test.outputs.package }}
+          path: thermodynamic-reactions
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: python build_site.py site --package thermodynamic-reactions
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: site/
+
+  deploy:
+    name: Publish to GitHub Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
