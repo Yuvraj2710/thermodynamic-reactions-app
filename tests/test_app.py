@@ -135,7 +135,8 @@ def test_the_page_comes_in_tabs_with_the_downloads_above_them():
                                                             "The model in Python"]
     equations_tab, symbols_tab, python_tab = at.tabs
     assert [latex.value for latex in equations_tab.latex] == [latex.value for latex in at.main.latex]
-    assert me.symbol_table(options) in [markdown.value for markdown in symbols_tab.markdown]
+    table = next(markdown.value for markdown in symbols_tab.markdown if markdown.value.startswith("|"))
+    assert table == me.symbol_table(options, link=lambda name: f"api-reference?name={name}")
     assert python_tab.code[0].value == me.python_script(options).rstrip("\n")
     assert python_tab.button(key="run_script")
     # The downloads come before the tabs, so they show without scrolling
@@ -313,6 +314,50 @@ def test_the_reference_page_shows_the_other_modules(module):
     assert names(at) == [entry.name for entry in ar.reference(module).entries]
 
 
+def test_a_search_says_how_many_names_match():
+    at = reference_page()
+    at.sidebar.text_input(key="reference_query").input("arrhenius").run()
+    count = len(names(at))
+    assert any(caption.value.startswith(f"{count} names match “arrhenius”")
+               for caption in at.main.caption)
+
+
+def test_a_search_of_all_modules_finds_names_in_each():
+    at = reference_page()
+    at.sidebar.radio(key="reference_module").set_value("All modules").run()
+    assert not at.exception
+    assert names(at) == [entry.name for module in ar.MODULES
+                         for entry in ar.reference(module).entries]
+    at.sidebar.text_input(key="reference_query").input("phosphate").run()
+    found = set(names(at))
+    assert "phosphate" in found
+    assert any(name in rx.__all__ for name in found)
+
+
+def test_a_search_marks_its_words_in_the_docstrings():
+    at = reference_page()
+    at.sidebar.text_input(key="reference_query").input("arrhenius").run()
+    assert any(":orange-background[Arrhenius]" in markdown.value for markdown in at.main.markdown)
+
+
+def test_a_link_opens_the_reference_at_a_name():
+    at = AppTest.from_file(str(APP / "reference_page.py"), default_timeout=60)
+    at.query_params["name"] = "phosphate"
+    at.run()
+    assert not at.exception
+    assert at.sidebar.radio(key="reference_module").value == "reactions.common"
+    opened = [re.match(r"`([^`]+)`", expander.label).group(1)
+              for expander in at.expander if expander.proto.expanded]
+    assert opened == ["phosphate"]
+
+
+def test_the_symbol_table_links_its_names_to_the_reference():
+    at = start()
+    table = next(markdown.value for markdown in at.main.markdown if markdown.value.startswith("|"))
+    links = re.findall(r"\]\(api-reference\?name=(\w+)\)", table)
+    assert links and set(links) <= set(rx.__all__)
+
+
 # ── the API reference, from pdoc ─────────────────────────────────────────────
 
 @pytest.fixture(scope="module")
@@ -358,3 +403,12 @@ def test_common_lists_its_buffers_and_not_its_helpers():
     assert not any(name.startswith("_") for name in common)
     assert common["phosphate"].signature == "phosphate: Component"
     assert "`H2PO4-`" in common["phosphate"].docstring
+
+
+def test_a_highlight_leaves_code_math_and_links_alone():
+    text = "The rate of `rate_law` is $rate$, see [rate](https://x.org/rate) and Rate."
+    assert ar.highlight(text, "rate") == (
+        "The :orange-background[rate] of `rate_law` is $rate$, see [rate](https://x.org/rate) "
+        "and :orange-background[Rate].")
+    assert ar.highlight(text, "") == text
+    assert ar.highlight(text, "a [b]") == text

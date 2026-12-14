@@ -17,7 +17,7 @@ import textwrap
 import threading
 import warnings
 from dataclasses import dataclass, fields, replace
-from typing import Iterator, Optional
+from typing import Callable, Iterator, Optional
 
 import numpy as np
 
@@ -941,14 +941,26 @@ def python_name(reference: str) -> str:
     return reference
 
 
-def symbol_table(options: Options) -> str:
-    """The symbols as a Markdown table, with the solver fields in a column setting."""
+def reference_name(reference: str) -> str:
+    """The public name of the package a symbol's Python reference starts from."""
+    return re.split(r"[:.]", reference, maxsplit=1)[0]
+
+
+def symbol_table(options: Options, link: Optional[Callable[[str], Optional[str]]] = None) -> str:
+    """The symbols as a Markdown table, with the solver fields in a column setting.
+
+    link gives the address that documents a public name of the package, or None; with
+    it, each Python reference links there."""
     o = normalise(options)
     head = ["Symbol", "Meaning", "Unit", "Python"] + (["Solver field"] if o.column else [])
     rows = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for symbol in symbols(o):
+        python = f"`{python_name(symbol.python)}`" if symbol.python else ""
+        address = link(reference_name(symbol.python)) if symbol.python and link else None
+        if address:
+            python = f"[{python}]({address})"
         cells = [f"${symbol.tex}$", symbol.meaning, f"${symbol.unit}$" if symbol.unit else "–",
-                 f"`{python_name(symbol.python)}`" if symbol.python else ""]
+                 python]
         if o.column:
             cells.append(", ".join(f"`{name}`" for name in symbol.field.split(", ") if name))
         rows.append("| " + " | ".join(cells) + " |")
