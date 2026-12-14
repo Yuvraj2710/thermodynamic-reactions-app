@@ -151,10 +151,12 @@ st.caption("Pick a setup in the sidebar. The page sets out the equations the pac
 st.markdown(me.summary(options))
 share(options)
 
-left, middle, right = st.columns(3)
-describe = left.toggle("Show equation description", value=True, key="show_description")
-show_symbols = middle.toggle("Show symbol table", value=True, key="show_symbols")
-show_assumptions = right.toggle("Show model assumptions", value=False, key="show_assumptions")
+first, second, third, fourth = st.columns(4)
+describe = first.toggle("Show equation description", value=True, key="show_description")
+show_symbols = second.toggle("Show symbol table", value=True, key="show_symbols")
+show_assumptions = third.toggle("Show model assumptions", value=False, key="show_assumptions")
+show_source = fourth.toggle("Show LaTeX source", value=False, key="show_source",
+                            help="Put the LaTeX of each equation under it, to copy.")
 
 if show_assumptions:
     st.subheader("Assumptions")
@@ -166,6 +168,8 @@ for section in me.sections(options):
         st.markdown(section.text)
     for equation in section.equations:
         st.latex(equation)
+        if show_source:
+            st.code(equation, language="latex")
     if describe and section.after:
         st.markdown(section.after)
 
