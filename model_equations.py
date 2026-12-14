@@ -1462,6 +1462,32 @@ def run_script(script: str, main: bool = True) -> tuple[dict, str, list[str]]:
     return namespace, printed.getvalue(), list(dict.fromkeys(messages))
 
 
+@dataclass(frozen=True)
+class Series:
+    """What a batch script's run gives over time: the concentrations that change, in
+    mol/m³, and the temperature in K where it changes too, else None."""
+
+    t: np.ndarray
+    concentrations: dict
+    temperature: Optional[np.ndarray]
+
+
+def series(namespace: dict) -> Optional[Series]:
+    """The series of the run a batch script made, from its namespace, or None without one."""
+    result, model = namespace.get("result"), namespace.get("model")
+    if result is None or model is None:
+        return None
+    concentrations = {}
+    for name, index in model.species_index.items():
+        values = result.y[index]
+        if np.ptp(values) > 1e-9 * max(1.0, float(np.abs(values).max())):
+            concentrations[name] = values
+    temperature = result.get("T")
+    if temperature is not None and not np.ptp(temperature) > 0:
+        temperature = None
+    return Series(np.asarray(result.t), concentrations, temperature)
+
+
 def solver_fields(group: dict) -> set[str]:
     """The field names in a solver input group."""
     return {name for name in group if re.fullmatch(r"[A-Z_]+", name)}

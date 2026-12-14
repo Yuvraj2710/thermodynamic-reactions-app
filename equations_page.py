@@ -6,6 +6,8 @@ The content comes from model_equations, which the tests check without Streamlit.
 from dataclasses import asdict
 from urllib.parse import urlencode
 
+import altair as alt
+import pandas as pd
 import streamlit as st
 
 import model_equations as me
@@ -136,10 +138,57 @@ def solver_group(script: str) -> dict:
 
 
 @st.cache_data(show_spinner="Running the script…")
-def run(script: str) -> tuple[str, list[str]]:
-    """What a batch script prints, and the warnings the package gives on the way."""
-    _, printed, messages = me.run_script(script)
-    return printed, messages
+def run(script: str) -> tuple[str, list[str], "me.Series | None"]:
+    """What a batch script prints, the warnings the package gives on the way, and the
+    series of its run."""
+    namespace, printed, messages = me.run_script(script)
+    return printed, messages, me.series(namespace)
+
+
+def _ran(script: str) -> None:
+    st.session_state["ran"] = script
+
+
+def show_run(script: str) -> None:
+    """The results of the batch run: charts over time, the printout and the warnings.
+
+    They stay through the reruns a widget on the page makes, until the setup changes."""
+    printed, messages, found = run(script)
+    for message in messages:
+        st.warning(message, icon=":material/warning:")
+    if found is not None and found.concentrations:
+        table = pd.DataFrame({"t / s": found.t} | {f"{name} / (mol/m³)": values
+                                                   for name, values in found.concentrations.items()})
+        log = st.toggle("Logarithmic concentration axis", key="log_axis",
+                        help="Species far apart in concentration show on one chart.")
+        long = pd.DataFrame([(t, name, value)
+                             for name, values in found.concentrations.items()
+                             for t, value in zip(found.t, values)],
+                            columns=["t", "species", "c"])
+        st.altair_chart(
+            alt.Chart(long, title="Concentrations").mark_line().encode(
+                x=alt.X("t:Q", title="t / s"),
+                y=alt.Y("c:Q", title="c / (mol/m³)",
+                        scale=alt.Scale(type="log" if log else "linear")),
+                color=alt.Color("species:N", title=None),
+                tooltip=["species", alt.Tooltip("t:Q", format=".3g"),
+                         alt.Tooltip("c:Q", format=".4g")]),
+            width="stretch")
+        if found.temperature is not None:
+            table["T / K"] = found.temperature
+            st.altair_chart(
+                alt.Chart(pd.DataFrame({"t": found.t, "T": found.temperature}),
+                          title="Temperature").mark_line().encode(
+                    x=alt.X("t:Q", title="t / s"),
+                    y=alt.Y("T:Q", title="T / K", scale=alt.Scale(zero=False)),
+                    tooltip=[alt.Tooltip("t:Q", format=".3g"),
+                             alt.Tooltip("T:Q", format=".6g")]),
+                width="stretch")
+        st.download_button("The results as CSV", table.to_csv(index=False),
+                           file_name="reaction_model_results.csv", mime="text/csv",
+                           icon=":material/download:", key="download_csv")
+    with st.expander("What the script prints", expanded=found is None):
+        st.code(printed, language=None)
 
 
 options = setup()
@@ -202,8 +251,8 @@ with python_tab:
     if options.column:
         st.markdown("The group `to_simulator_reaction` writes, which the solver reads:")
         st.json(solver_group(script))
-    elif st.button("Run it", key="run_script", icon=":material/play_arrow:"):
-        printed, messages = run(script)
-        st.code(printed, language=None)
-        for message in messages:
-            st.warning(message, icon=":material/warning:")
+    else:
+        st.button("Run it", key="run_script", icon=":material/play_arrow:", on_click=_ran,
+                  args=(script,))
+        if st.session_state.get("ran") == script:
+            show_run(script)
