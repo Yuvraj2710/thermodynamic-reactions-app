@@ -1,5 +1,8 @@
 # thermodynamic-reactions-app
 
+[![CI](https://github.com/Yuvraj2710/thermodynamic-reactions-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Yuvraj2710/thermodynamic-reactions-app/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/Yuvraj2710/thermodynamic-reactions-app/graph/badge.svg)](https://codecov.io/gh/Yuvraj2710/thermodynamic-reactions-app)
+
 The documentation app of [thermodynamic-reactions][package], the Python package for
 thermodynamically consistent reaction source terms. It runs in the browser at
 **https://yuvraj2710.github.io/thermodynamic-reactions-app/**; the first visit takes a
@@ -36,6 +39,12 @@ pushed, install a checkout of it in their place:
 .venv/bin/pip install pytest
 .venv/bin/python -m pytest tests
 ```
+
+With `pytest-cov` installed, `.venv/bin/python -m pytest tests --cov` also reports the
+coverage of the app, as `.coveragerc` measures it. CI sends it to Codecov, which
+checks each pull request: the coverage of the whole app may not fall by more than 1%,
+and 90% of the lines a pull request adds or changes have to be covered
+(`codecov.yml`).
 
 `test_app.py` drives both pages through Streamlit's testing API. `test_app_content.py`
 goes through every setup the equations page offers: the equations are well formed, each

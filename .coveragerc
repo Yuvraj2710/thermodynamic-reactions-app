@@ -1,0 +1,13 @@
+# What pytest --cov measures: the app's own code, not its tests, the checkout of
+# thermodynamic-reactions that CI installs beside it, nor the scripts the equations
+# page writes, which run as reaction_model.py without a file of that name.
+[run]
+source = .
+omit =
+    tests/*
+    thermodynamic-reactions/*
+    .venv/*
+    reaction_model.py
+
+[report]
+show_missing = true

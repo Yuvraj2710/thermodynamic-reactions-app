@@ -11,3 +11,8 @@ thermodynamic-reactions/
 
 # OS
 .DS_Store
+
+# Coverage, which pytest --cov writes
+.coverage
+coverage.xml
+htmlcov/
