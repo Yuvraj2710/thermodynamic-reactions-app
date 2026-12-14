@@ -120,9 +120,19 @@ def streamlit_config() -> dict:
     """The settings of .streamlit/config.toml and SITE_CONFIG, as stlite takes them."""
     path = APP / ".streamlit" / "config.toml"
     config = tomllib.loads(path.read_text()) if path.exists() else {}
-    flat = {f"{section}.{name}": value
-            for section, settings in config.items() for name, value in settings.items()}
-    return flat | SITE_CONFIG
+    return flatten(config) | SITE_CONFIG
+
+
+def flatten(settings: dict, prefix: str = "") -> dict:
+    """Settings as Streamlit names them, with a dot for each table they are in: the
+    theme's [theme.light] and [theme.dark] tables sit inside [theme]."""
+    flat = {}
+    for name, value in settings.items():
+        if isinstance(value, dict):
+            flat |= flatten(value, f"{prefix}{name}.")
+        else:
+            flat[f"{prefix}{name}"] = value
+    return flat
 
 
 def url(name: str, path: Path) -> str:
