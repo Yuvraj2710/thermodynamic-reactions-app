@@ -83,7 +83,10 @@ def test_nested_settings_are_flattened():
 
 def test_page_loads_one_pinned_stlite(site):
     page = (site / "index.html").read_text()
-    urls = re.findall(r'"(https://[^"]+)"', page)
+    # What the page loads, by a link, a script or an import; a meta tag's address of
+    # the site itself loads nothing
+    urls = re.findall(r'(?:<link[^>]*href=|<script[^>]*src=|import [^;]* from )"(https://[^"]+)"',
+                      page)
     assert urls == [f"{build_site.CDN}/stlite.css", f"{build_site.CDN}/stlite.js"]
     assert re.fullmatch(r"https://cdn\.jsdelivr\.net/npm/@stlite/browser@\d+\.\d+\.\d+/build",
                         build_site.CDN)
@@ -115,3 +118,20 @@ def test_loading_page_takes_the_colours_of_the_theme(site):
         assert colours[version]["primaryColor"] in page
     assert "@media (prefers-color-scheme: dark)" in page
     assert "$" not in re.search(r"<style>(.*?)</style>", page, re.S)[1]
+
+
+def test_a_shared_link_shows_a_title_and_a_description(site):
+    page = (site / "index.html").read_text()
+    meta = dict(re.findall(r'<meta (?:name|property)="([^"]+)" content="([^"]*)"', page))
+    assert meta["description"] == meta["og:description"] == build_site.DESCRIPTION
+    assert meta["og:title"] == "Thermodynamic reactions"
+    assert meta["og:url"] == build_site.SITE
+    readme = (APP / "README.md").read_text()
+    assert build_site.SITE in readme
+
+
+def test_the_tab_has_an_icon_before_python_loads(site):
+    page = (site / "index.html").read_text()
+    href = re.search(r'<link rel="icon" href="([^"]+)" type="image/svg\+xml">', page)[1]
+    icon = (site / href).read_text()
+    assert icon.startswith("<svg") and build_site.theme_colours()["light"]["primaryColor"] in icon

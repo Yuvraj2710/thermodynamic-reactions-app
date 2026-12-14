@@ -41,6 +41,26 @@ LEFT_OUT = {"streamlit", "thermodynamic-reactions"}
 #: someone viewing the app, without the developer's options.
 SITE_CONFIG = {"client.toolbarMode": "viewer"}
 
+#: Where GitHub Pages serves the site, which a link to it shows when shared.
+SITE = "https://yuvraj2710.github.io/thermodynamic-reactions-app/"
+
+#: What a search result or a shared link says of the site.
+DESCRIPTION = ("The equations the thermodynamic-reactions package solves for a reaction "
+               "setup, with a script that builds the model, and its API reference. Runs "
+               "in the browser.")
+
+#: The icon of the browser tab, there before Python loads: a flask, as the app's page
+#: icon has, in the theme's primary colour.
+FAVICON = "favicon.svg"
+FAVICON_SVG = """\
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <path d="M12 3h8v2h-1v8.2l7.6 12.3A3 3 0 0 1 24 30H8a3 3 0 0 1-2.6-4.5L13 13.2V5h-1z"
+        fill="none" stroke="{colour}" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M9.3 21h13.4l2.2 3.6A1.6 1.6 0 0 1 23.5 27h-15a1.6 1.6 0 0 1-1.4-2.4z"
+        fill="{colour}"/>
+</svg>
+"""
+
 #: Streamlit's colours, where the theme leaves them out.
 STREAMLIT_COLOURS = {
     "light": {"backgroundColor": "#ffffff", "textColor": "#31333f", "primaryColor": "#ff4b4b"},
@@ -83,7 +103,14 @@ PAGE = """\
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
   <title>Thermodynamic reactions</title>
+  <meta name="description" content="{description}">
   <meta name="color-scheme" content="light dark">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Thermodynamic reactions">
+  <meta property="og:description" content="{description}">
+  <meta property="og:url" content="{site}">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="{favicon}" type="image/svg+xml">
   <link rel="stylesheet" href="{cdn}/stlite.css">
   <style>
 {style}
@@ -228,7 +255,8 @@ def _script(value) -> str:
 def page(files: dict[str, Path]) -> str:
     """The HTML of the page that runs the app."""
     return PAGE.format(cdn=CDN, pages=json.dumps(pages()), options=_script(options(files)),
-                       style=loading_style())
+                       style=loading_style(), description=DESCRIPTION, site=SITE,
+                       favicon=FAVICON)
 
 
 def build(output: Path, package: Path) -> dict[str, Path]:
@@ -239,6 +267,7 @@ def build(output: Path, package: Path) -> dict[str, Path]:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
     html = page(files)
+    (output / FAVICON).write_text(FAVICON_SVG.format(colour=theme_colours()["light"]["primaryColor"]))
     for name in ["index", *pages()]:
         (output / f"{name}.html").write_text(html)
     return files
