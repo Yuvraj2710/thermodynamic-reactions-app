@@ -156,6 +156,10 @@ CONDITIONS = {
 }
 
 
+#: The width of an input for a condition, in pixels: as many share a row as fit.
+INPUT_WIDTH = 200
+
+
 def _condition_keys(options: me.Options) -> dict[str, str]:
     """The session keys of the conditions: an acid and an enzyme keep their own."""
     kind = "enzyme" if options.reaction == "enzymatic" else "acid"
@@ -185,12 +189,12 @@ def condition_inputs(options: me.Options, run: me.Conditions) -> None:
                      expanded=run != me.conditions(options)):
         st.caption("The script, its download and Run it follow these values.")
         substance = "Substrate" if options.reaction == "enzymatic" else "Acetic acid"
-        columns = st.columns(len(CONDITIONS))
-        for column, (name, key) in zip(columns, _condition_keys(options).items()):
-            label, format, step = CONDITIONS[name]
-            low, high = me.CONDITION_LIMITS[name]
-            column.number_input(label.format(substance), min_value=low, max_value=high,
-                                step=step, format=format, key=key)
+        with st.container(horizontal=True):
+            for name, key in _condition_keys(options).items():
+                label, format, step = CONDITIONS[name]
+                low, high = me.CONDITION_LIMITS[name]
+                st.number_input(label.format(substance), min_value=low, max_value=high,
+                                step=step, format=format, key=key, width=INPUT_WIDTH)
         st.button("Back to the example's values", icon=":material/undo:",
                   key="restore_conditions", on_click=_restore, args=(options,),
                   disabled=run == me.conditions(options))
@@ -257,14 +261,14 @@ st.caption("Pick a setup in the sidebar. The page sets out the equations the pac
            "the model.")
 st.markdown(me.summary(options))
 
-# What a visitor takes away, at the top rather than at the end of a long page
-shared, tex, python, _ = st.columns([1, 1, 1, 1], vertical_alignment="center")
-with shared:
+# What a visitor takes away, at the top rather than at the end of a long page. A row
+# that wraps, rather than columns, which squash on a narrow screen.
+with st.container(horizontal=True, vertical_alignment="center"):
     share(options)
-tex.download_button("Equations as LaTeX", me.latex_document(options),
-                    file_name="reaction_model.tex", mime="application/x-tex",
-                    icon=":material/download:", key="download_tex")
-python.download_button("The script", script, file_name="reaction_model.py",
+    st.download_button("Equations as LaTeX", me.latex_document(options),
+                       file_name="reaction_model.tex", mime="application/x-tex",
+                       icon=":material/download:", key="download_tex")
+    st.download_button("The script", script, file_name="reaction_model.py",
                        mime="text/x-python", icon=":material/download:", key="download_py")
 
 equations_tab, symbols_tab, python_tab = st.tabs([
@@ -272,12 +276,12 @@ equations_tab, symbols_tab, python_tab = st.tabs([
     ":material/code: The model in Python"])
 
 with equations_tab:
-    first, second, third = st.columns(3)
-    describe = first.toggle("Show equation description", value=True, key="show_description")
-    show_assumptions = second.toggle("Show model assumptions", value=False,
+    with st.container(horizontal=True, gap="medium"):
+        describe = st.toggle("Show equation description", value=True, key="show_description")
+        show_assumptions = st.toggle("Show model assumptions", value=False,
                                      key="show_assumptions")
-    show_source = third.toggle("Show LaTeX source", value=False, key="show_source",
-                               help="Put the LaTeX of each equation under it, to copy.")
+        show_source = st.toggle("Show LaTeX source", value=False, key="show_source",
+                                help="Put the LaTeX of each equation under it, to copy.")
 
     if show_assumptions:
         st.subheader("Assumptions")

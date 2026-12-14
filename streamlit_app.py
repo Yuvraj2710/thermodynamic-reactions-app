@@ -27,6 +27,14 @@ APP_REPOSITORY = "https://github.com/Yuvraj2710/thermodynamic-reactions-app"
 st.set_page_config(page_title="Thermodynamic reactions", page_icon=":material/science:",
                    layout="wide")
 
+# Room for narrow screens, such as a phone's: a long equation or a wide table scrolls
+# in a box of its own, rather than push the whole page sideways. A style alone takes
+# up no space on the page.
+st.html("""<style>
+.katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.25rem 0; }
+[data-testid="stMarkdownContainer"] table { display: block; max-width: 100%; overflow-x: auto; }
+</style>""")
+
 page = st.navigation([
     st.Page("equations_page.py", title="Model equations", icon=":material/function:",
             default=True),
