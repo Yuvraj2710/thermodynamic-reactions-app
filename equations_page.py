@@ -143,61 +143,67 @@ def run(script: str) -> tuple[str, list[str]]:
 
 
 options = setup()
+script = me.python_script(options)
 
 st.title("Model equations")
 st.caption("Pick a setup in the sidebar. The page sets out the equations the package solves "
            "for it, the symbols with the arguments that give them, and a script that builds "
            "the model.")
 st.markdown(me.summary(options))
-share(options)
 
-first, second, third, fourth = st.columns(4)
-describe = first.toggle("Show equation description", value=True, key="show_description")
-show_symbols = second.toggle("Show symbol table", value=True, key="show_symbols")
-show_assumptions = third.toggle("Show model assumptions", value=False, key="show_assumptions")
-show_source = fourth.toggle("Show LaTeX source", value=False, key="show_source",
-                            help="Put the LaTeX of each equation under it, to copy.")
+# What a visitor takes away, at the top rather than at the end of a long page
+shared, tex, python, _ = st.columns([1, 1, 1, 1], vertical_alignment="center")
+with shared:
+    share(options)
+tex.download_button("Equations as LaTeX", me.latex_document(options),
+                    file_name="reaction_model.tex", mime="application/x-tex",
+                    icon=":material/download:", key="download_tex")
+python.download_button("The script", script, file_name="reaction_model.py",
+                       mime="text/x-python", icon=":material/download:", key="download_py")
 
-if show_assumptions:
-    st.subheader("Assumptions")
-    st.markdown("\n".join(f"- {text}" for text in me.assumptions(options)))
+equations_tab, symbols_tab, python_tab = st.tabs([
+    ":material/function: Equations", ":material/table: Symbols",
+    ":material/code: The model in Python"])
 
-for section in me.sections(options):
-    st.subheader(section.title)
-    if describe and section.text:
-        st.markdown(section.text)
-    for equation in section.equations:
-        st.latex(equation)
-        if show_source:
-            st.code(equation, language="latex")
-    if describe and section.after:
-        st.markdown(section.after)
+with equations_tab:
+    first, second, third = st.columns(3)
+    describe = first.toggle("Show equation description", value=True, key="show_description")
+    show_assumptions = second.toggle("Show model assumptions", value=False,
+                                     key="show_assumptions")
+    show_source = third.toggle("Show LaTeX source", value=False, key="show_source",
+                               help="Put the LaTeX of each equation under it, to copy.")
 
-if show_symbols:
-    st.subheader("Symbols")
+    if show_assumptions:
+        st.subheader("Assumptions")
+        st.markdown("\n".join(f"- {text}" for text in me.assumptions(options)))
+
+    for section in me.sections(options):
+        st.subheader(section.title)
+        if describe and section.text:
+            st.markdown(section.text)
+        for equation in section.equations:
+            st.latex(equation)
+            if show_source:
+                st.code(equation, language="latex")
+        if describe and section.after:
+            st.markdown(section.after)
+
+    found = me.references(options)
+    if found:
+        st.subheader("References")
+        st.markdown("\n".join(f"{number}. {text}" for number, text in enumerate(found, 1)))
+
+with symbols_tab:
+    st.caption("Each symbol of the equations, with the argument of the package that gives it.")
     st.markdown(me.symbol_table(options))
 
-found = me.references(options)
-if found:
-    st.subheader("References")
-    st.markdown("\n".join(f"{number}. {text}" for number, text in enumerate(found, 1)))
-
-st.subheader("The model in Python")
-script = me.python_script(options)
-st.code(script, language="python")
-if options.column:
-    st.markdown("The group `to_simulator_reaction` writes, which the solver reads:")
-    st.json(solver_group(script))
-elif st.button("Run it", key="run_script", icon=":material/play_arrow:"):
-    printed, messages = run(script)
-    st.code(printed, language=None)
-    for message in messages:
-        st.warning(message, icon=":material/warning:")
-
-st.subheader("Downloads")
-left, right, _ = st.columns([1, 1, 2])
-left.download_button("The equations as LaTeX", me.latex_document(options),
-                     file_name="reaction_model.tex", mime="application/x-tex",
-                     icon=":material/download:", key="download_tex")
-right.download_button("The script", script, file_name="reaction_model.py", mime="text/x-python",
-                      icon=":material/download:", key="download_py")
+with python_tab:
+    st.code(script, language="python")
+    if options.column:
+        st.markdown("The group `to_simulator_reaction` writes, which the solver reads:")
+        st.json(solver_group(script))
+    elif st.button("Run it", key="run_script", icon=":material/play_arrow:"):
+        printed, messages = run(script)
+        st.code(printed, language=None)
+        for message in messages:
+            st.warning(message, icon=":material/warning:")
