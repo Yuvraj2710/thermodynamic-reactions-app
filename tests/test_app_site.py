@@ -67,7 +67,7 @@ def test_requirements_leave_out_streamlit_and_the_package(site):
 
 def test_settings_are_the_apps(site):
     config = mounted((site / "index.html").read_text())["streamlitConfig"]
-    assert config == {"theme.primaryColor": "#257de0", "browser.gatherUsageStats": False,
+    assert config == {"theme.primaryColor": "#1c69c4", "browser.gatherUsageStats": False,
                       "client.toolbarMode": "viewer"}
 
 
