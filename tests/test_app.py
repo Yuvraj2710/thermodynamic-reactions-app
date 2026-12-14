@@ -90,7 +90,7 @@ def test_each_setting_renders_its_equations(setting):
 
 def test_the_sidebar_shows_an_option_only_where_it_applies():
     at = start()
-    shown = {widget.key for widget in [*at.sidebar.selectbox, *at.sidebar.toggle]}
+    shown = {widget.key for widget in [*at.sidebar.selectbox, *at.sidebar.toggle]} - {"example"}
     assert shown == {"option_setting", "option_programme", "option_reaction", "option_mode",
                      "option_equilibrium_constant", "option_rate_constant", "option_activity",
                      "option_permittivity", "option_ionic_strength"}
@@ -99,7 +99,7 @@ def test_the_sidebar_shows_an_option_only_where_it_applies():
     for name, value in [("reaction", "enzymatic"), ("setting", "energy_balance"),
                         ("setting", "liquid")]:
         choose(at, name, value)
-        seen |= {widget.key for widget in [*at.sidebar.selectbox, *at.sidebar.toggle]}
+        seen |= {widget.key for widget in [*at.sidebar.selectbox, *at.sidebar.toggle]} - {"example"}
     assert seen == {f"option_{name}" for name in me.OPTION_NAMES}
 
 
@@ -155,6 +155,32 @@ def test_the_share_link_holds_the_setup():
     assert link.endswith("?setting=liquid")
 
 
+def test_reset_brings_back_the_defaults():
+    at = start()
+    assert at.sidebar.button(key="reset_setup").disabled
+    choose(at, "setting", "liquid")
+    at.sidebar.toggle(key="option_sections").set_value(True).run()
+    assert not at.sidebar.button(key="reset_setup").disabled
+    at.sidebar.button(key="reset_setup").click().run()
+    assert not at.exception
+    assert at.sidebar.selectbox(key="option_setting").value == "batch"
+    assert equations(at) == expected_equations(me.Options())
+    assert not at.query_params
+    assert at.sidebar.button(key="reset_setup").disabled
+
+
+@pytest.mark.parametrize("name", list(me.EXAMPLES))
+def test_an_example_sets_up_the_sidebar(name):
+    at = start()
+    at.sidebar.selectbox(key="example").select(name).run()
+    assert not at.exception
+    options = me.EXAMPLES[name]
+    assert equations(at) == expected_equations(options)
+    assert at.sidebar.selectbox(key="option_setting").value == options.setting
+    # The menu clears, so it names no setup the visitor goes on to change
+    assert at.sidebar.selectbox(key="example").value is None
+
+
 def test_running_a_batch_script_shows_what_it_prints():
     at = start()
     at.button(key="run_script").click().run()
@@ -174,7 +200,7 @@ def test_running_a_script_shows_the_warnings_of_the_package():
 
 def test_a_column_setting_shows_the_group_its_script_writes():
     at = choose(start(), "setting", "cross_phase")
-    assert not at.button
+    assert not at.main.button
     namespace, _, _ = me.run_script(me.python_script(me.normalise(me.Options(setting="cross_phase"))),
                                     main=False)
     assert json.loads(at.json[0].value) == namespace["group"]

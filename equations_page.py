@@ -3,6 +3,7 @@
 The content comes from model_equations, which the tests check without Streamlit.
 """
 
+from dataclasses import asdict
 from urllib.parse import urlencode
 
 import streamlit as st
@@ -69,11 +70,34 @@ def _option(name: str, allowed: dict, values: dict):
                                 disabled=len(allowed) == 1, **common)
 
 
+def _load_example() -> None:
+    """Start from the example picked, and clear the pick: the menu names no setup the
+    visitor has since changed."""
+    st.session_state["setup"] = asdict(me.EXAMPLES[st.session_state["example"]])
+    st.session_state["example"] = None
+
+
+def _reset() -> None:
+    st.session_state["setup"] = {}
+
+
+def start_from() -> None:
+    """The top of the sidebar: an example to start from, and a way back to the defaults."""
+    st.sidebar.selectbox("Start from an example", list(me.EXAMPLES), index=None,
+                         placeholder="Pick an example setup", key="example",
+                         on_change=_load_example)
+    current = me.normalise(me.Options(**st.session_state["setup"]))
+    st.sidebar.button("Reset to defaults", icon=":material/restart_alt:", key="reset_setup",
+                      on_click=_reset, disabled=current == me.Options(),
+                      width="stretch")
+
+
 def setup() -> me.Options:
     """The setup the sidebar picks, with an option shown only where it applies. A visit
     starts at the setup its address names, and the address follows the sidebar."""
     if "setup" not in st.session_state:
         st.session_state["setup"] = me.from_query(st.query_params.to_dict())
+    start_from()
     defaults = me.Options()
     values: dict = {}
     for heading, names in SIDEBAR:

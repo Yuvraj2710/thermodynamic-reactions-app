@@ -294,3 +294,10 @@ def test_an_address_with_unknown_names_or_values_opens_what_it_can():
     assert me.from_query({"setting": "liquid", "mode": "sideways", "colour": "red",
                           "programme": "maybe", "sections": "no"}) == {"setting": "liquid",
                                                                        "sections": False}
+
+
+def test_each_example_is_a_distinct_setup_the_page_offers():
+    examples = list(me.EXAMPLES.values())
+    assert all(me.normalise(options) == options for options in examples)
+    assert len(set(examples)) == len(examples)
+    assert me.Options() in examples
