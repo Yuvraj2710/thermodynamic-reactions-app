@@ -3,7 +3,7 @@
 # the site on GitHub Pages.
 
 [theme]
-primaryColor = "#257de0"
+primaryColor = "#1c69c4"
 
 [browser]
 gatherUsageStats = false
