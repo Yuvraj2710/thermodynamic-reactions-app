@@ -46,6 +46,11 @@ def equations(at):
             for latex in at.main.latex]
 
 
+def script(at):
+    """The script the page shows, the one Python code block it has."""
+    return next(code.value for code in at.main.code if code.language == "python")
+
+
 def expected_equations(options):
     return [equation for section in me.sections(options) for equation in section.equations]
 
@@ -72,7 +77,7 @@ def test_the_default_setup_renders_its_equations():
     titles = [subheader.value for subheader in at.main.subheader]
     assert titles[:len(sections)] == [section.title for section in sections]
     assert equations(at) == expected_equations(options)
-    assert at.code[0].value == me.python_script(options).rstrip("\n")
+    assert script(at) == me.python_script(options).rstrip("\n")
     assert len(at.get("download_button")) == 2
 
 
@@ -121,6 +126,33 @@ def test_the_toggles_hide_the_descriptions_and_the_symbols_and_show_the_assumpti
     assert description not in texts(at) and table not in texts(at)
     assert assumptions in texts(at)
     assert equations(at) == expected_equations(options)
+
+
+def test_a_link_opens_the_page_at_its_setup():
+    at = AppTest.from_file(str(APP / "streamlit_app.py"), default_timeout=60)
+    at.query_params["setting"] = "liquid"
+    at.query_params["sections"] = "yes"
+    at.run()
+    assert not at.exception
+    assert at.sidebar.selectbox(key="option_setting").value == "liquid"
+    assert at.sidebar.toggle(key="option_sections").value is True
+    options = me.normalise(me.Options(setting="liquid", sections=True))
+    assert equations(at) == expected_equations(options)
+
+
+def test_the_address_follows_the_sidebar():
+    at = start()
+    assert not at.query_params
+    choose(at, "setting", "liquid")
+    assert dict(at.query_params) == {"setting": "liquid"}
+    choose(at, "setting", "batch")
+    assert not at.query_params
+
+
+def test_the_share_link_holds_the_setup():
+    at = choose(start(), "setting", "liquid")
+    link = at.main.code[0].value
+    assert link.endswith("?setting=liquid")
 
 
 def test_running_a_batch_script_shows_what_it_prints():
