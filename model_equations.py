@@ -121,6 +121,18 @@ class Options:
 
 OPTION_NAMES = tuple(f.name for f in fields(Options))
 
+#: Setups to start from, each a common use of the package, by what the sidebar shows.
+EXAMPLES = {
+    "Weak acid, kinetic, in a batch": Options(),
+    "Weak acid at equilibrium, heated": Options(mode="equil", programme=True),
+    "Batch with heat exchange": Options(setting="energy_balance", heat_exchange=True),
+    "Enzyme with a pH optimum": Options(reaction="enzymatic", ph_dependent=True),
+    "Mass action with fixed constants": Options(reaction="mass_action",
+                                                rate_constant="fixed"),
+    "Column, a temperature per section": Options(setting="liquid", sections=True),
+    "Ion exchange between liquid and bound": Options(setting="cross_phase"),
+}
+
 
 def _only(choices: dict, *keys) -> dict:
     return {key: choices[key] for key in keys}
