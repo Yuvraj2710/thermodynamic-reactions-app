@@ -239,6 +239,26 @@ def test_a_temperature_that_changes_has_a_chart_of_its_own():
     assert set(charts(at)) == {"Concentrations", "Temperature"}
 
 
+def test_the_script_follows_the_conditions_of_the_run():
+    at = start()
+    at.number_input(key="run_acid_concentration").set_value(50.0).run()
+    at.number_input(key="run_acid_t_end").set_value(5.0).run()
+    assert not at.exception
+    run = me.Conditions(concentration=50.0, salt=100.0, pH=7.0, t_end=5.0)
+    assert script(at) == me.python_script(me.Options(), run).rstrip("\n")
+    at.button(key="run_script").click().run()
+    assert "Concentrations" in charts(at)
+
+    at.button(key="restore_conditions").click().run()
+    assert script(at) == me.python_script(me.Options()).rstrip("\n")
+    assert at.button(key="restore_conditions").disabled
+
+
+def test_a_column_has_no_conditions_to_change():
+    at = choose(start(), "setting", "liquid")
+    assert not at.number_input
+
+
 def test_running_a_batch_script_shows_what_it_prints():
     at = start()
     at.button(key="run_script").click().run()
