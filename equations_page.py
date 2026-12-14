@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 
 import altair as alt
 import pandas as pd
+import reactions as rx
 import streamlit as st
 
 import model_equations as me
@@ -195,6 +196,11 @@ def condition_inputs(options: me.Options, run: me.Conditions) -> None:
                   disabled=run == me.conditions(options))
 
 
+def reference_link(name: str) -> "str | None":
+    """The address of the API reference at a public name of the package."""
+    return f"api-reference?{urlencode({'name': name})}" if name in rx.__all__ else None
+
+
 def _ran(script: str) -> None:
     st.session_state["ran"] = script
 
@@ -294,8 +300,9 @@ with equations_tab:
         st.markdown("\n".join(f"{number}. {text}" for number, text in enumerate(found, 1)))
 
 with symbols_tab:
-    st.caption("Each symbol of the equations, with the argument of the package that gives it.")
-    st.markdown(me.symbol_table(options))
+    st.caption("Each symbol of the equations, with the argument of the package that gives "
+               "it: a name links to its entry in the API reference.")
+    st.markdown(me.symbol_table(options, link=reference_link))
 
 with python_tab:
     if conditions is not None:

@@ -106,6 +106,28 @@ class Reference:
         return [(heading, entries) for heading, entries in found if entries]
 
 
+# Markdown that a highlight must leave alone: code, math, links and HTML tags
+_PROTECTED = re.compile(r"```.*?```|`[^`\n]*`|\$\$.*?\$\$|\$[^$\n]*\$"
+                        r"|\[[^\]\n]*\]\([^)\n]*\)|<[^>\n]+>|https?://\S+", re.S)
+
+
+def highlight(markdown: str, query: str) -> str:
+    """markdown with each word of query marked where it shows in plain text, for
+    Streamlit, which draws :orange-background[...] with a background."""
+    words = [word for word in query.split() if len(word) > 1 and not set(word) & set("[]:\\")]
+    if not words:
+        return markdown
+    pattern = re.compile("|".join(re.escape(word) for word in sorted(words, key=len, reverse=True)),
+                         re.I)
+    pieces, end = [], 0
+    for protected in _PROTECTED.finditer(markdown):
+        pieces.append(pattern.sub(r":orange-background[\g<0>]", markdown[end:protected.start()]))
+        pieces.append(protected.group())
+        end = protected.end()
+    pieces.append(pattern.sub(r":orange-background[\g<0>]", markdown[end:]))
+    return "".join(pieces)
+
+
 _PATHS = re.compile(r"\breactions\.(?:[a-z_]\w*\.)*(?=[A-Za-z_])")
 
 
