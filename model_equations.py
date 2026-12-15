@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import io
+import json
 import math
 import re
 import textwrap
@@ -1785,3 +1786,74 @@ def sweep_csv(column: str, rows: list[tuple[float, dict[str, float]]]) -> str:
     for value, finals in rows:
         writer.writerow([repr(value)] + [repr(finals[name]) for name in names])
     return out.getvalue()
+
+
+# ── the script as a notebook ─────────────────────────────────────────────────
+
+#: How to install the package the scripts use, as requirements.txt does.
+PACKAGE = "git+https://github.com/Yuvraj2710/thermodynamic-reactions.git@main"
+
+
+def _cell(kind: str, text: str, number: int) -> dict:
+    """A notebook cell of nbformat 4.5, whose cells each carry an id."""
+    cell = {"cell_type": kind, "id": f"cell-{number}", "metadata": {},
+            "source": text.splitlines(keepends=True)}
+    if kind == "code":
+        cell |= {"execution_count": None, "outputs": []}
+    return cell
+
+
+def _plot_code(options: Options) -> str:
+    names = ", ".join(f'"{name}"' for name in reaction_species(options))
+    return "\n".join([
+        "import matplotlib.pyplot as plt",
+        "",
+        f"for name in ({names}):",
+        "    plt.plot(result.t, result.y[model.species_index[name]], label=name)",
+        'plt.xlabel("t / s")',
+        'plt.ylabel("c / (mol/m³)")',
+        "plt.legend()",
+        "plt.show()",
+    ])
+
+
+def notebook(options: Options, run: Optional[Conditions] = None,
+             link: Optional[str] = None) -> str:
+    """The script of a setup as a Jupyter notebook: its description, the imports, the
+    model a block to a cell, the run, and for a simulation a plot of the results.
+
+    link, the address of the page at this setup, goes in the first cell."""
+    script = python_script(options, run)
+    end = script.index('"""\n', 3)
+    description = script[3:end].strip()
+    head, main = script[end + 4:].split('\nif __name__ == "__main__":\n')
+    imports, body = head.strip().split("\n\n\n", 1)
+    main = textwrap.dedent(main).strip()
+
+    summary = description.partition("\n\nMade by")[0]
+    intro = ["# The reaction model", "", " ".join(summary.split())]
+    if link:
+        intro += ["", f"Made by the [model equations page]({link}) of the thermodynamic-reactions "
+                      "documentation app, which opens at this setup."]
+    intro += ["", f"It needs the package{' and matplotlib' if 'result = ' in main else ''}:",
+              "", "```", f"pip install {PACKAGE}" + (" matplotlib" if "result = " in main else ""),
+              "```"]
+    cells = [("markdown", "\n".join(intro)), ("code", imports),
+             ("markdown", "## The model")]
+    cells += [("code", block.strip()) for block in body.split("\n\n") if block.strip()]
+    simulated = "result = " in main
+    ran = "## The run" if not normalise(options).column else "## What the solver reads"
+    cells += [("markdown", ran), ("code", main)]
+    if simulated:
+        cells += [("markdown", "## The concentrations over time"),
+                  ("code", _plot_code(options))]
+    document = {
+        "cells": [_cell(kind, text, number) for number, (kind, text) in enumerate(cells)],
+        "metadata": {
+            "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+            "language_info": {"name": "python"},
+        },
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+    return json.dumps(document, indent=1, ensure_ascii=False) + "\n"
