@@ -10,6 +10,7 @@ the solver field the bridge writes it to. The tests check that both exist.
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
 import math
 import re
@@ -1662,3 +1663,70 @@ def laws(options: Options, charge: int = 1) -> dict[str, Law]:
     if o.has_rate_constant:
         found.append(_rate_constant_law(o))
     return {law.section: law for law in found}
+
+
+# ── runs kept to compare ─────────────────────────────────────────────────────
+
+#: How a yes-or-no choice reads in the label of a run, when it is on.
+_RUN_FLAGS = {
+    "programme": "temperature programme", "heat_exchange": "heat exchange",
+    "sections": "a temperature per section", "ph_dependent": "pH-dependent",
+    "permittivity": "permittivity of water",
+}
+
+
+def _condition_text(name: str, value: float) -> str:
+    return {
+        "concentration": f"{value:g} mol/m³",
+        "salt": f"NaCl {value:g} mol/m³",
+        "pH": f"pH {value:g}",
+        "t_end": f"{value:g} s",
+        "T": f"{value - 273.15:g} °C",
+    }[name]
+
+
+def run_label(options: Options, run: Conditions) -> str:
+    """A short name for a batch run, by what sets it apart from the default setup and
+    the example's conditions: the run of the default setup as it opens is "The example"."""
+    o, defaults = normalise(options), Options()
+    parts = []
+    for name in OPTION_NAMES:
+        value = getattr(o, name)
+        if value == getattr(defaults, name):
+            continue
+        if isinstance(value, bool):
+            parts.append(_RUN_FLAGS[name] if value else f"no {_RUN_FLAGS[name]}")
+        else:
+            parts.append(_ALL_VALUES[name][value])
+    example = conditions(o)
+    for field in fields(Conditions):
+        value = getattr(run, field.name)
+        if value != getattr(example, field.name):
+            parts.append(_condition_text(field.name, value))
+    return ", ".join(parts) if parts else "The example"
+
+
+def _table(found: Series) -> dict[str, np.ndarray]:
+    """A run as columns: the time and each quantity that changes."""
+    table = {"t / s": found.t} | {f"{name} / (mol/m³)": values
+                                  for name, values in found.concentrations.items()}
+    if found.temperature is not None:
+        table["T / K"] = found.temperature
+    return table
+
+
+def results_csv(runs: dict[str, Series]) -> str:
+    """The runs by label as CSV. A single run is a column to a quantity; with more, a
+    first column names the run of each row, and a quantity one run lacks is left empty."""
+    tables = {label: _table(found) for label, found in runs.items()}
+    several = len(tables) > 1
+    header = list(dict.fromkeys(column for table in tables.values() for column in table))
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow((["run"] if several else []) + header)
+    for label, table in tables.items():
+        for row in range(len(next(iter(table.values())))):
+            cells = [repr(float(table[column][row])) if column in table else ""
+                     for column in header]
+            writer.writerow(([label] if several else []) + cells)
+    return out.getvalue()
