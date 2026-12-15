@@ -1730,3 +1730,58 @@ def results_csv(runs: dict[str, Series]) -> str:
                      for column in header]
             writer.writerow(([label] if several else []) + cells)
     return out.getvalue()
+
+
+# ── a condition swept over a range ───────────────────────────────────────────
+
+#: The most points a sweep runs: each is a run of the script, in the browser on the site.
+MOST_POINTS = 20
+#: The range a sweep of each condition starts with, inside CONDITION_LIMITS.
+SWEEP_RANGES = {
+    "concentration": (10.0, 200.0), "salt": (0.0, 1000.0), "pH": (4.0, 10.0),
+    "t_end": (1.0, 60.0), "T": (278.15, 338.15),
+}
+
+
+def sweep_values(low: float, high: float, points: int) -> list[float]:
+    """points values from low to high, evenly spaced, to six significant figures."""
+    return [float(f"{value:.6g}") for value in np.linspace(low, high, points)]
+
+
+def reaction_species(options: Options) -> list[str]:
+    """The species of the reaction a batch script builds, in the order of its equation."""
+    o = normalise(options)
+    equation = "S -> P" if o.reaction == "enzymatic" else _example(o).equation
+    found = []
+    for side in re.split(r"\s*<?->\s*", equation):
+        for term in side.split(" + "):
+            found.append(term.strip().split(" ")[-1])
+    return list(dict.fromkeys(found))
+
+
+def final_concentrations(namespace: dict, names: list[str]) -> dict[str, float]:
+    """The concentrations of the named species at the end of a batch script's run, in
+    mol/m³: the last point of its simulation, or the composition it solved for."""
+    model = namespace["model"]
+    result = namespace.get("result")
+    if result is not None:
+        return {name: float(result.y[model.species_index[name]][-1]) for name in names}
+    c = namespace["c"]
+    return {name: float(c[name]) for name in names}
+
+
+def sweep_scripts(options: Options, run: Conditions, name: str,
+                  values: list[float]) -> list[tuple[float, str]]:
+    """The script of each point of a sweep: the run with condition `name` at each value."""
+    return [(value, python_script(options, replace(run, **{name: value}))) for value in values]
+
+
+def sweep_csv(column: str, rows: list[tuple[float, dict[str, float]]]) -> str:
+    """A sweep as CSV: the swept condition, then the final concentration of each species."""
+    names = list(rows[0][1]) if rows else []
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow([column] + [f"{name} / (mol/m³)" for name in names])
+    for value, finals in rows:
+        writer.writerow([repr(value)] + [repr(finals[name]) for name in names])
+    return out.getvalue()

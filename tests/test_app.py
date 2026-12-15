@@ -378,6 +378,60 @@ def test_a_heated_run_and_a_kept_one_share_the_temperature_chart():
     assert dashed_runs(run_charts(at)["Temperature"]) == ["This run", "temperature programme"]
 
 
+def sweep_points(at):
+    """The points of the sweep on show, by species, as (value, concentration)."""
+    assert "At the end of each run" in charts(at)
+    found = {}
+    for value, finals in at.session_state["swept"]["rows"]:
+        for species, c in finals.items():
+            found.setdefault(species, []).append((value, c))
+    return found
+
+
+def test_a_sweep_of_ph_finds_the_optimum_of_an_enzyme():
+    at = start()
+    choose(at, "reaction", "enzymatic")
+    at.sidebar.toggle(key="option_ph_dependent").set_value(True).run()
+    at.selectbox(key="sweep_name").select("pH").run()
+    assert "At the end of each run" not in charts(at)
+    at.button(key="run_sweep").click().run()
+    assert not at.exception
+    found = sweep_points(at)
+    assert set(found) == {"S", "P"}
+    product = dict(found["P"])
+    assert list(product) == [4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+    best = max(product, key=product.get)
+    assert 5.0 < best < 9.0 and product[best] > 5 * max(product[4.0], product[10.0])
+    assert at.main.get("download_button")[-1].proto.label == "The sweep as CSV"
+
+
+def test_a_sweep_takes_its_range_and_points():
+    at = start()
+    at.selectbox(key="sweep_name").select("T").run()
+    at.number_input(key="sweep_T_low").set_value(288.15).run()
+    at.number_input(key="sweep_T_high").set_value(318.15).run()
+    at.number_input(key="sweep_points").set_value(4).run()
+    at.button(key="run_sweep").click().run()
+    assert [x for x, _ in sweep_points(at)["HAc"]] == [288.15, 298.15, 308.15, 318.15]
+    # A change of the range takes the results away, until the sweep runs again.
+    at.number_input(key="sweep_points").set_value(5).run()
+    assert "At the end of each run" not in charts(at)
+
+
+def test_a_sweep_needs_a_range_that_rises():
+    at = start()
+    at.selectbox(key="sweep_name").select("pH").run()
+    at.number_input(key="sweep_pH_low").set_value(9.0).run()
+    at.number_input(key="sweep_pH_high").set_value(5.0).run()
+    assert at.button(key="run_sweep").disabled
+
+
+def test_a_column_has_no_sweep():
+    at = start()
+    choose(at, "setting", "liquid")
+    assert not [box for box in at.main.selectbox if box.key == "sweep_name"]
+
+
 def test_the_script_follows_the_conditions_of_the_run():
     at = start()
     at.number_input(key="run_acid_concentration").set_value(50.0).run()
