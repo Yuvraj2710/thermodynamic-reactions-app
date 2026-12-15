@@ -563,3 +563,48 @@ def test_a_notebook_links_to_its_setup_and_says_what_it_needs():
     assert "pip install git+" in intro and "matplotlib" not in intro
     simulated = "".join(json.loads(me.notebook(me.Options()))["cells"][0]["source"])
     assert "matplotlib" in simulated and "](" not in simulated
+
+
+# ── charts in words ──────────────────────────────────────────────────────────
+
+def test_a_change_says_whether_a_quantity_rises_falls_or_stays():
+    assert me.change("A", [1.0, 2.5], "mol/m³", "over 10 s") == "A rises from 1 to 2.5 mol/m³ over 10 s"
+    assert me.change("A", [100.0, 98.31]) == "A falls from 100 to 98.3"
+    assert me.change("A", [4.0, 4.0001]) == "A stays at 4"
+
+
+def test_a_run_and_its_temperature_in_a_sentence():
+    found = me.Series(np.array([0.0, 5.0, 10.0]),
+                      {"HAc": np.array([100.0, 99.0, 98.3]), "Ac-": np.array([0.0, 1.0, 1.7])},
+                      np.array([298.15, 308.15, 318.15]))
+    assert (me.run_summary(found) == "HAc falls from 100 to 98.3 mol/m³; "
+                                     "Ac- rises from 0 to 1.7 mol/m³, over 10 s.")
+    assert me.temperature_summary(found) == "The temperature rises from 25 to 45 °C over 10 s."
+    assert me.run_summary(replace(found, concentrations={})) == "No concentration changes over 10 s."
+
+
+def test_a_sweep_in_a_sentence():
+    rows = [(4.0, {"P": 1.0}), (7.0, {"P": 9.5}), (10.0, {"P": 0.6})]
+    assert (me.sweep_summary("pH at the start", rows) ==
+            "As pH at the start goes from 4 to 10: P ends highest, 9.5 mol/m³, at 7, and "
+            "lowest, 0.6 mol/m³, at 10.")
+    assert "at 288 K" in me.sweep_summary("Temperature at the start / K",
+                                          [(288.15, {"P": 2.0}), (298.15, {"P": 1.0})])
+    assert me.sweep_summary("pH", []) == "The sweep has no points."
+
+
+def test_each_law_in_a_sentence_and_a_table():
+    for options in covering():
+        for drawn in me.laws(options).values():
+            summary = me.law_summary(drawn)
+            assert summary.startswith(f"{drawn.chosen}: the "), summary
+            table = me.law_table(drawn)
+            assert list(table)[0] == drawn.x
+            assert set(table) - {drawn.x} == {model for _, model, _ in drawn.rows}
+            assert len({len(column) for column in table.values()}) == 1
+    davies = law(me.Options(), "Activity coefficients by ionic strength")
+    assert me.law_summary(davies) == ("Davies: the activity coefficient of an ion of charge +1 "
+                                      "falls from 1 to 0.791 as ionic strength goes from 0 to "
+                                      "1 mol/L.")
+    arrhenius = law(me.Options(), "Rate constant by temperature")
+    assert "mol/(m³ s) as temperature goes from 5 to 65 °C" in me.law_summary(arrhenius)
