@@ -8,7 +8,8 @@ thermodynamically consistent reaction source terms. It runs in the browser at
 **https://yuvraj2710.github.io/thermodynamic-reactions-app/**; the first visit takes a
 while, as the browser loads Python.
 
-Pick a reaction setup in the sidebar, and the **Model equations** page sets out the
+The **Getting started** page explains the package and the app, and opens each example
+setup. Pick a reaction setup in the sidebar, and the **Model equations** page sets out the
 equations the package solves for it: the balances, the rate law, the activities and the
 temperature dependence. A symbol table names the argument that gives each symbol, and
 the page downloads as LaTeX, and as a script that builds the model, which the page runs
