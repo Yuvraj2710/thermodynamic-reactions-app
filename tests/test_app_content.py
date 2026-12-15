@@ -9,11 +9,13 @@ needs Streamlit.
 """
 
 import inspect
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
@@ -508,3 +510,56 @@ def test_the_csv_of_a_sweep_has_a_row_for_each_value():
     assert table == [["pH at the start", "S / (mol/m³)", "P / (mol/m³)"],
                      ["4.0", "9.0", "1.0"], ["7.0", "0.5", "9.5"]]
     assert me.sweep_csv("pH", []) == "pH\n"
+
+
+# ── the script as a notebook ─────────────────────────────────────────────────
+
+def code_cells(document):
+    return ["".join(cell["source"]) for cell in document["cells"] if cell["cell_type"] == "code"]
+
+
+def test_a_notebook_is_valid_nbformat():
+    nbformat = pytest.importorskip("nbformat")
+    for options in [me.Options(), me.Options(mode="equil"), me.Options(setting="liquid"),
+                    me.Options(reaction="enzymatic", ph_dependent=True)]:
+        nbformat.validate(nbformat.reads(me.notebook(options), as_version=4))
+
+
+def test_a_notebook_holds_the_script_and_nothing_else():
+    """Its code, put together, is the script's without the docstring and the main guard,
+    for every setup: so it runs as the script does."""
+    for options in covering():
+        document = json.loads(me.notebook(options))
+        code = code_cells(document)
+        script = me.python_script(options)
+        if "result = " in code[-2]:   # a simulation ends with a plot
+            assert code[-1].startswith("import matplotlib.pyplot as plt"), options
+            code = code[:-1]
+        body, main = script.split('\nif __name__ == "__main__":\n')
+        assert "\n\n".join(code[:-1]) in body.replace("\n\n\n", "\n\n"), options
+        assert code[-1] == textwrap.dedent(main).strip(), options
+
+
+@pytest.mark.parametrize("options", [me.Options(), me.Options(mode="equil"),
+                                     me.Options(reaction="enzymatic", ph_dependent=True)],
+                         ids=["simulated", "solved", "enzyme"])
+def test_a_notebook_runs_top_to_bottom_to_the_results_of_its_script(options):
+    run = replace(me.conditions(options), pH=6.0)
+    code = [cell for cell in code_cells(json.loads(me.notebook(options, run)))
+            if "matplotlib" not in cell]
+    namespace = {}
+    exec(compile("\n\n".join(code), "reaction_model.ipynb", "exec"), namespace)
+    script, _, _ = me.run_script(me.python_script(options, run))
+    names = me.reaction_species(options)
+    assert (me.final_concentrations(namespace, names)
+            == pytest.approx(me.final_concentrations(script, names), rel=1e-9))
+
+
+def test_a_notebook_links_to_its_setup_and_says_what_it_needs():
+    link = "https://example.org/app/?mode=equil"
+    document = json.loads(me.notebook(me.Options(mode="equil"), link=link))
+    intro = "".join(document["cells"][0]["source"])
+    assert f"]({link})" in intro
+    assert "pip install git+" in intro and "matplotlib" not in intro
+    simulated = "".join(json.loads(me.notebook(me.Options()))["cells"][0]["source"])
+    assert "matplotlib" in simulated and "](" not in simulated

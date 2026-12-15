@@ -121,10 +121,15 @@ def setup() -> me.Options:
     return options
 
 
+def page_link(options: me.Options) -> str:
+    """The address of the page at this setup."""
+    query = me.to_query(options)
+    return (st.context.url or "") + (f"?{urlencode(query)}" if query else "")
+
+
 def share(options: me.Options) -> None:
     """A link to the page at this setup, to copy."""
-    query = me.to_query(options)
-    link = (st.context.url or "") + (f"?{urlencode(query)}" if query else "")
+    link = page_link(options)
     with st.popover("Share this setup", icon=":material/link:"):
         st.caption("The address of the page follows the sidebar: this link opens it at "
                    "the setup it shows now.")
@@ -446,6 +451,11 @@ with st.container(horizontal=True, vertical_alignment="center"):
                        icon=":material/download:", key="download_tex")
     st.download_button("The script", script, file_name="reaction_model.py",
                        mime="text/x-python", icon=":material/download:", key="download_py")
+    st.download_button("The notebook", me.notebook(options, conditions, page_link(options) or None),
+                       file_name="reaction_model.ipynb", mime="application/x-ipynb+json",
+                       icon=":material/download:", key="download_ipynb",
+                       help="The script as a Jupyter notebook, a cell to each step, with a "
+                            "plot of the run.")
 
 equations_tab, symbols_tab, python_tab = st.tabs([
     ":material/function: Equations", ":material/table: Symbols",

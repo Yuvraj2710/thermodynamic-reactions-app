@@ -40,7 +40,8 @@ pushed, install a checkout of it in their place:
 .venv/bin/python -m pytest tests
 ```
 
-With `pytest-cov` installed, `.venv/bin/python -m pytest tests --cov` also reports the
+With `nbformat` installed, the tests also check that the notebook the page offers is
+valid; CI installs it. With `pytest-cov` installed, `.venv/bin/python -m pytest tests --cov` also reports the
 coverage of the app, as `.coveragerc` measures it. CI sends it to Codecov, which
 checks each pull request: the coverage of the whole app may not fall by more than 1%,
 and 90% of the lines a pull request adds or changes have to be covered

@@ -79,7 +79,7 @@ def test_the_default_setup_renders_its_equations():
     assert titles[:len(sections)] == [section.title for section in sections]
     assert equations(at) == expected_equations(options)
     assert script(at) == me.python_script(options).rstrip("\n")
-    assert len(at.get("download_button")) == 2
+    assert len(at.get("download_button")) == 3
 
 
 @pytest.mark.parametrize("setting", list(me.SETTINGS))
@@ -495,7 +495,7 @@ def test_the_rows_of_the_page_wrap_rather_than_squash():
     at = start()
     assert not at.main.columns
     found = rows(at)
-    assert [None, "download_tex", "download_py"] in found   # the share popover, then the downloads
+    assert [None, "download_tex", "download_py", "download_ipynb"] in found   # the share popover, then the downloads
     assert ["show_description", "show_assumptions", "show_source", "show_laws"] in found
     assert [f"run_acid_{name}" for name in ("concentration", "salt", "pH", "t_end", "T")] in found
 
