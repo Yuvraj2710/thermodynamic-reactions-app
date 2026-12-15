@@ -362,6 +362,71 @@ def show_run(script: "str | None", label: str) -> None:
             st.code(printed, language=None)
 
 
+@st.cache_data(show_spinner=False)
+def finals(script: str, names: tuple[str, ...]) -> dict:
+    """The concentrations of the named species at the end of a batch script's run."""
+    namespace, _, _ = me.run_script(script)
+    return me.final_concentrations(namespace, list(names))
+
+
+def _swept(key: tuple, rows: list) -> None:
+    st.session_state["swept"] = {"key": key, "rows": rows}
+
+
+def sweep(options: me.Options, run: me.Conditions) -> None:
+    """Run the batch at each value of a condition over a range, and plot where it ends."""
+    with st.expander("Sweep a condition", icon=":material/linear_scale:"):
+        st.caption("Run the script once for each value of one condition, the others as "
+                   "set above, and plot the concentrations at the end of each run.")
+        substance = "Substrate" if options.reaction == "enzymatic" else "Acetic acid"
+        name = st.selectbox("Condition", list(CONDITIONS), key="sweep_name",
+                            format_func=lambda n: CONDITIONS[n][0].format(substance))
+        label, format, step = CONDITIONS[name]
+        low_limit, high_limit = me.CONDITION_LIMITS[name]
+        start, end = me.SWEEP_RANGES[name]
+        with st.container(horizontal=True):
+            low = st.number_input("From", low_limit, high_limit, start, step, format=format,
+                                  key=f"sweep_{name}_low", width=INPUT_WIDTH)
+            high = st.number_input("To", low_limit, high_limit, end, step, format=format,
+                                   key=f"sweep_{name}_high", width=INPUT_WIDTH)
+            points = st.number_input("Points", 2, me.MOST_POINTS, 7, key="sweep_points",
+                                     width=INPUT_WIDTH)
+        values = me.sweep_values(low, high, int(points))
+        names = tuple(me.reaction_species(options))
+        key = (me.python_script(options, run), name, tuple(values))
+        if st.button("Run the sweep", key="run_sweep", icon=":material/play_arrow:",
+                     disabled=not low < high,
+                     help=None if low < high else "Make the range run from low to high."):
+            bar = st.progress(0.0, text="Running the sweep…")
+            rows = []
+            scripts = me.sweep_scripts(options, run, name, values)
+            for done, (value, script) in enumerate(scripts, 1):
+                rows.append((value, finals(script, names)))
+                bar.progress(done / len(scripts), text=f"Run {done} of {len(scripts)}")
+            bar.empty()
+            _swept(key, rows)
+        swept = st.session_state.get("swept")
+        if swept is None or swept["key"] != key:
+            return
+        column = label.format(substance)
+        long = pd.DataFrame([(value, species, c) for value, found in swept["rows"]
+                             for species, c in found.items()],
+                            columns=["x", "species", "c"])
+        log = st.toggle("Logarithmic concentration axis", key="sweep_log")
+        st.altair_chart(
+            alt.Chart(long, title="At the end of each run").mark_line(point=True).encode(
+                x=alt.X("x:Q", title=column, scale=alt.Scale(zero=False)),
+                y=alt.Y("c:Q", title="c / (mol/m³)",
+                        scale=alt.Scale(type="log" if log else "linear")),
+                color=alt.Color("species:N", title=None),
+                tooltip=["species", alt.Tooltip("x:Q", title=column, format=".4g"),
+                         alt.Tooltip("c:Q", format=".4g")]),
+            width="stretch")
+        st.download_button("The sweep as CSV", me.sweep_csv(column, swept["rows"]),
+                           file_name="reaction_model_sweep.csv", mime="text/csv",
+                           icon=":material/download:", key="download_sweep")
+
+
 options = setup()
 conditions = run_conditions(options)
 script = me.python_script(options, conditions)
@@ -442,3 +507,4 @@ with python_tab:
                   args=(script,))
         show_run(script if st.session_state.get("ran") == script else None,
                  me.run_label(options, conditions))
+        sweep(options, conditions)

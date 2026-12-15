@@ -459,3 +459,52 @@ def test_the_csv_of_several_runs_names_the_run_of_each_row():
     assert rows[1] == ["This run", "0.0", "2.0", "", ""]
     assert rows[-1] == ["pH 5", "4.0", "", "1.5", "301.0"]
     assert len(rows) == 1 + 2 + 3
+
+
+# ── a condition swept over a range ───────────────────────────────────────────
+
+def test_a_sweep_spaces_its_values_evenly():
+    assert me.sweep_values(4.0, 10.0, 4) == [4.0, 6.0, 8.0, 10.0]
+    assert me.sweep_values(278.15, 338.15, 3) == [278.15, 308.15, 338.15]
+    for name, (low, high) in me.SWEEP_RANGES.items():
+        limit_low, limit_high = me.CONDITION_LIMITS[name]
+        assert limit_low <= low < high <= limit_high, name
+
+
+def test_the_species_of_a_reaction_come_from_its_equation():
+    assert me.reaction_species(me.Options()) == ["HAc", "Ac-", "H+"]
+    assert me.reaction_species(me.Options(reaction="enzymatic")) == ["S", "P"]
+    assert me.reaction_species(me.Options(setting="cross_phase")) == ["Ca2+", "RNa", "R2Ca", "Na+"]
+
+
+def test_each_point_of_a_sweep_changes_only_its_condition():
+    options = me.Options()
+    run = me.conditions(options)
+    scripts = me.sweep_scripts(options, run, "salt", [0.0, 500.0])
+    assert [value for value, _ in scripts] == [0.0, 500.0]
+    assert scripts[1][1] == me.python_script(options, replace(run, salt=500.0))
+    assert scripts[0][1] != scripts[1][1]
+
+
+@pytest.mark.parametrize("options", [me.Options(), me.Options(mode="equil"),
+                                     me.Options(reaction="enzymatic")],
+                         ids=["simulated", "solved", "enzyme"])
+def test_the_end_of_a_run_is_its_last_point_or_the_state_it_solved_for(options):
+    names = me.reaction_species(options)
+    namespace, _, _ = me.run_script(me.python_script(options))
+    found = me.final_concentrations(namespace, names)
+    assert list(found) == names and all(value >= 0 for value in found.values())
+    if options.mode == "equil":
+        assert found["HAc"] == pytest.approx(float(namespace["c"]["HAc"]))
+    else:
+        series = me.series(namespace)
+        assert found[names[0]] == pytest.approx(series.concentrations[names[0]][-1])
+
+
+def test_the_csv_of_a_sweep_has_a_row_for_each_value():
+    import csv
+    rows = [(4.0, {"S": 9.0, "P": 1.0}), (7.0, {"S": 0.5, "P": 9.5})]
+    table = list(csv.reader(me.sweep_csv("pH at the start", rows).splitlines()))
+    assert table == [["pH at the start", "S / (mol/m³)", "P / (mol/m³)"],
+                     ["4.0", "9.0", "1.0"], ["7.0", "0.5", "9.5"]]
+    assert me.sweep_csv("pH", []) == "pH\n"
