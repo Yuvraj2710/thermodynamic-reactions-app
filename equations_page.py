@@ -241,46 +241,125 @@ def _ran(script: str) -> None:
     st.session_state["ran"] = script
 
 
-def show_run(script: str) -> None:
-    """The results of the batch run: charts over time, the printout and the warnings.
+#: The most runs a visitor can keep, each drawn with a dash pattern of its own.
+MOST_KEPT = 6
+#: The label of the run on show among the kept ones.
+THIS_RUN = "This run"
+#: Dash patterns: the run on show solid, the kept ones each dashed in its own way.
+DASHES = [[1, 0], [6, 3], [2, 2], [8, 3, 2, 3], [12, 4], [4, 4, 1, 4], [1, 3]]
 
-    They stay through the reruns a widget on the page makes, until the setup changes."""
-    printed, messages, found = run(script)
-    for message in messages:
-        st.warning(message, icon=":material/warning:")
-    if found is not None and found.concentrations:
-        table = pd.DataFrame({"t / s": found.t} | {f"{name} / (mol/m³)": values
-                                                   for name, values in found.concentrations.items()})
-        log = st.toggle("Logarithmic concentration axis", key="log_axis",
-                        help="Species far apart in concentration show on one chart.")
-        long = pd.DataFrame([(t, name, value)
-                             for name, values in found.concentrations.items()
-                             for t, value in zip(found.t, values)],
-                            columns=["t", "species", "c"])
+
+def kept_runs() -> list:
+    """The runs a visitor has kept to compare, each a label, its script and its series."""
+    return st.session_state.setdefault("kept_runs", [])
+
+
+def _keep(label: str, script: str, found: "me.Series") -> None:
+    kept = kept_runs()
+    labels = {run["label"] for run in kept}
+    unique, number = label, 2
+    while unique in labels:
+        unique, number = f"{label} ({number})", number + 1
+    kept.append({"label": unique, "script": script, "series": found})
+
+
+def _remove(index: int) -> None:
+    del kept_runs()[index]
+
+
+def _clear() -> None:
+    kept_runs().clear()
+
+
+def _long(runs: dict) -> pd.DataFrame:
+    """The concentrations of runs by label, a row to a point."""
+    return pd.DataFrame([(label, t, name, value)
+                         for label, found in runs.items()
+                         for name, values in found.concentrations.items()
+                         for t, value in zip(found.t, values)],
+                        columns=["run", "t", "species", "c"])
+
+
+def run_charts(runs: dict) -> None:
+    """Charts over time of the runs by label: the run on show solid, those kept dashed."""
+    labels = list(runs)
+    dash = alt.StrokeDash("run:N", title=None, sort=labels,
+                          scale=alt.Scale(domain=labels, range=DASHES[:len(labels)]),
+                          legend=alt.Legend(orient="bottom") if len(labels) > 1 else None)
+    log = st.toggle("Logarithmic concentration axis", key="log_axis",
+                    help="Species far apart in concentration show on one chart.")
+    st.altair_chart(
+        alt.Chart(_long(runs), title="Concentrations").mark_line().encode(
+            x=alt.X("t:Q", title="t / s"),
+            y=alt.Y("c:Q", title="c / (mol/m³)",
+                    scale=alt.Scale(type="log" if log else "linear")),
+            color=alt.Color("species:N", title=None),
+            strokeDash=dash, detail="run:N",
+            tooltip=["run", "species", alt.Tooltip("t:Q", format=".3g"),
+                     alt.Tooltip("c:Q", format=".4g")]),
+        width="stretch")
+    heated = {label: found for label, found in runs.items() if found.temperature is not None}
+    if heated:
+        temperatures = pd.DataFrame([(label, t, T) for label, found in heated.items()
+                                     for t, T in zip(found.t, found.temperature)],
+                                    columns=["run", "t", "T"])
         st.altair_chart(
-            alt.Chart(long, title="Concentrations").mark_line().encode(
+            alt.Chart(temperatures, title="Temperature").mark_line().encode(
                 x=alt.X("t:Q", title="t / s"),
-                y=alt.Y("c:Q", title="c / (mol/m³)",
-                        scale=alt.Scale(type="log" if log else "linear")),
-                color=alt.Color("species:N", title=None),
-                tooltip=["species", alt.Tooltip("t:Q", format=".3g"),
-                         alt.Tooltip("c:Q", format=".4g")]),
+                y=alt.Y("T:Q", title="T / K", scale=alt.Scale(zero=False)),
+                strokeDash=dash, detail="run:N",
+                tooltip=["run", alt.Tooltip("t:Q", format=".3g"),
+                         alt.Tooltip("T:Q", format=".6g")]),
             width="stretch")
-        if found.temperature is not None:
-            table["T / K"] = found.temperature
-            st.altair_chart(
-                alt.Chart(pd.DataFrame({"t": found.t, "T": found.temperature}),
-                          title="Temperature").mark_line().encode(
-                    x=alt.X("t:Q", title="t / s"),
-                    y=alt.Y("T:Q", title="T / K", scale=alt.Scale(zero=False)),
-                    tooltip=[alt.Tooltip("t:Q", format=".3g"),
-                             alt.Tooltip("T:Q", format=".6g")]),
-                width="stretch")
-        st.download_button("The results as CSV", table.to_csv(index=False),
-                           file_name="reaction_model_results.csv", mime="text/csv",
-                           icon=":material/download:", key="download_csv")
-    with st.expander("What the script prints", expanded=found is None):
-        st.code(printed, language=None)
+    st.download_button("The results as CSV", me.results_csv(runs),
+                       file_name="reaction_model_results.csv", mime="text/csv",
+                       icon=":material/download:", key="download_csv")
+
+
+def show_kept() -> None:
+    """The runs kept to compare, each with a button that takes it off the charts."""
+    kept = kept_runs()
+    with st.container(border=True):
+        st.markdown(f"**Kept to compare** ({len(kept)} of at most {MOST_KEPT}), drawn dashed:")
+        for index, run in enumerate(kept):
+            with st.container(horizontal=True, vertical_alignment="center"):
+                st.markdown(run["label"])
+                st.button("Remove", key=f"remove_run_{index}", icon=":material/close:",
+                          on_click=_remove, args=(index,), type="tertiary")
+        st.button("Clear the kept runs", key="clear_runs", icon=":material/delete_sweep:",
+                  on_click=_clear)
+
+
+def show_run(script: "str | None", label: str) -> None:
+    """The results of the batch run on show, if any, with the runs kept to compare:
+    charts over time, the printout and the warnings.
+
+    The run stays through the reruns a widget on the page makes, until the setup changes;
+    the kept runs stay until the visitor removes them."""
+    runs = {}
+    printed, found = None, None
+    if script is not None:
+        printed, messages, found = run(script)
+        for message in messages:
+            st.warning(message, icon=":material/warning:")
+        if found is not None and found.concentrations:
+            kept = kept_runs()
+            is_kept = any(run["script"] == script for run in kept)
+            st.button("Keep this run to compare", key="keep_run", icon=":material/push_pin:",
+                      on_click=_keep, args=(label, script, found),
+                      disabled=is_kept or len(kept) >= MOST_KEPT,
+                      help="Keep its curves on the charts, dashed, while you change the "
+                           "setup or the conditions.")
+            if not is_kept:   # a kept run is drawn once, as the kept one
+                runs[THIS_RUN] = found
+    runs |= {run["label"]: run["series"] for run in kept_runs()}
+    if runs:
+        run_charts(runs)
+    if kept_runs():
+        show_kept()
+    if printed is not None:
+        with st.expander("What the script prints", expanded=found is None):
+            st.code(printed, language=None)
 
 
 options = setup()
@@ -361,5 +440,5 @@ with python_tab:
     else:
         st.button("Run it", key="run_script", icon=":material/play_arrow:", on_click=_ran,
                   args=(script,))
-        if st.session_state.get("ran") == script:
-            show_run(script)
+        show_run(script if st.session_state.get("ran") == script else None,
+                 me.run_label(options, conditions))

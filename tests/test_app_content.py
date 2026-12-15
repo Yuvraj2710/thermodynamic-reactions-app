@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+import numpy as np
 import reactions as rx
 
 APP = Path(__file__).resolve().parent.parent
@@ -430,3 +431,31 @@ def test_the_activity_coefficients_fall_with_ionic_strength_and_charge():
     root = 0.5 ** 0.5
     assert curve(one, "Davies")[0.5] == pytest.approx(10 ** (-0.509 * (root / (1 + root) - 0.15)))
     assert "+2" in two.y
+
+
+# ── runs kept to compare ─────────────────────────────────────────────────────
+
+def test_a_run_is_named_by_what_sets_it_apart():
+    options = me.Options()
+    example = me.conditions(options)
+    assert me.run_label(options, example) == "The example"
+    assert me.run_label(options, replace(example, pH=5.0, T=308.15)) == "pH 5, 35 °C"
+    enzyme = me.Options(reaction="enzymatic", ph_dependent=True)
+    assert me.run_label(enzyme, me.conditions(enzyme)) == "EnzymaticReaction, pH-dependent"
+    sit = me.Options(activity="sit", permittivity=False)
+    assert (me.run_label(sit, replace(me.conditions(sit), salt=500.0))
+            == "SIT, no permittivity of water, NaCl 500 mol/m³")
+
+
+def test_the_csv_of_several_runs_names_the_run_of_each_row():
+    import csv
+    one = me.Series(np.array([0.0, 1.0]), {"A": np.array([2.0, 1.0])}, None)
+    two = me.Series(np.array([0.0, 2.0, 4.0]), {"B": np.array([0.0, 1.0, 1.5])},
+                    np.array([298.15, 300.0, 301.0]))
+    alone = list(csv.reader(me.results_csv({"This run": one}).splitlines()))
+    assert alone == [["t / s", "A / (mol/m³)"], ["0.0", "2.0"], ["1.0", "1.0"]]
+    rows = list(csv.reader(me.results_csv({"This run": one, "pH 5": two}).splitlines()))
+    assert rows[0] == ["run", "t / s", "A / (mol/m³)", "B / (mol/m³)", "T / K"]
+    assert rows[1] == ["This run", "0.0", "2.0", "", ""]
+    assert rows[-1] == ["pH 5", "4.0", "", "1.5", "301.0"]
+    assert len(rows) == 1 + 2 + 3

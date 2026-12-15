@@ -295,6 +295,89 @@ def test_a_temperature_that_changes_has_a_chart_of_its_own():
     assert set(run_charts(at)) == {"Concentrations", "Temperature"}
 
 
+def keep(at):
+    return at.button(key="keep_run").click().run()
+
+
+def condition(at, name, value):
+    return at.number_input(key=f"run_acid_{name}").set_value(value).run()
+
+
+def dashed_runs(spec):
+    """The runs a chart draws, in the order of its dash patterns."""
+    return spec["encoding"]["strokeDash"]["scale"]["domain"]
+
+
+def test_a_kept_run_stays_on_the_charts_next_to_the_next_run():
+    at = start()
+    at.button(key="run_script").click().run()
+    assert dashed_runs(run_charts(at)["Concentrations"]) == ["This run"]
+    keep(at)
+    assert not at.exception
+    assert at.button(key="keep_run").disabled
+    # The run on show is the kept one, so it is drawn once, under its label.
+    assert dashed_runs(run_charts(at)["Concentrations"]) == ["The example"]
+    condition(at, "pH", 5.0)
+    at.button(key="run_script").click().run()
+    assert dashed_runs(run_charts(at)["Concentrations"]) == ["This run", "The example"]
+    assert not at.button(key="keep_run").disabled
+    keep(at)
+    assert dashed_runs(run_charts(at)["Concentrations"]) == ["The example", "pH 5"]
+
+
+def test_kept_runs_survive_a_change_of_setup():
+    at = start()
+    at.button(key="run_script").click().run()
+    keep(at)
+    choose(at, "activity", "debye_huckel")
+    # No run of the new setup yet, but the kept one still shows.
+    assert dashed_runs(run_charts(at)["Concentrations"]) == ["The example"]
+    assert any(markdown.value == "The example" for markdown in at.main.markdown)
+    at.button(key="run_script").click().run()
+    keep(at)
+    assert dashed_runs(run_charts(at)["Concentrations"]) == ["The example",
+                                                              "Extended Debye-Hückel"]
+
+
+def test_a_kept_run_can_be_removed_and_all_cleared():
+    at = start()
+    at.button(key="run_script").click().run()
+    keep(at)
+    condition(at, "pH", 5.0)
+    at.button(key="run_script").click().run()
+    keep(at)
+    at.button(key="remove_run_0").click().run()
+    assert not at.exception
+    assert dashed_runs(run_charts(at)["Concentrations"]) == ["pH 5"]
+    at.button(key="clear_runs").click().run()
+    assert dashed_runs(run_charts(at)["Concentrations"]) == ["This run"]
+    assert not [button for button in at.main.button if button.key == "clear_runs"]
+
+
+def test_kept_runs_have_labels_of_their_own_and_a_limit():
+    at = start()
+    # Two pH values the label rounds alike still keep labels apart.
+    for pH in (5.0, 5.0000001, 6.0, 7.5, 8.0, 9.0):
+        condition(at, "pH", pH)
+        at.button(key="run_script").click().run()
+        keep(at)
+    assert dashed_runs(run_charts(at)["Concentrations"]) == [
+        "pH 5", "pH 5 (2)", "pH 6", "pH 7.5", "pH 8", "pH 9"]
+    condition(at, "pH", 10.0)
+    at.button(key="run_script").click().run()
+    assert at.button(key="keep_run").disabled
+
+
+def test_a_heated_run_and_a_kept_one_share_the_temperature_chart():
+    at = start()
+    at.sidebar.toggle(key="option_programme").set_value(True).run()
+    at.button(key="run_script").click().run()
+    keep(at)
+    condition(at, "T", 288.15)
+    at.button(key="run_script").click().run()
+    assert dashed_runs(run_charts(at)["Temperature"]) == ["This run", "temperature programme"]
+
+
 def test_the_script_follows_the_conditions_of_the_run():
     at = start()
     at.number_input(key="run_acid_concentration").set_value(50.0).run()
