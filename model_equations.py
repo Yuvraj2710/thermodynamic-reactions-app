@@ -1857,3 +1857,81 @@ def notebook(options: Options, run: Optional[Conditions] = None,
         "nbformat_minor": 5,
     }
     return json.dumps(document, indent=1, ensure_ascii=False) + "\n"
+
+
+# ── charts in words, for those who cannot see them ───────────────────────────
+
+def _g(value: float) -> str:
+    return f"{value:.3g}"
+
+
+def change(name: str, values, unit: str = "", over: str = "") -> str:
+    """How a quantity goes from its first value to its last, in words: rises, falls or
+    stays, with over saying across what."""
+    first, last = float(values[0]), float(values[-1])
+    unit = f" {unit}" if unit else ""
+    tail = f" {over}" if over else ""
+    if math.isclose(first, last, rel_tol=1e-3, abs_tol=1e-12):
+        return f"{name} stays at {_g(first)}{unit}{tail}"
+    verb = "rises" if last > first else "falls"
+    return f"{name} {verb} from {_g(first)} to {_g(last)}{unit}{tail}"
+
+
+def run_summary(found: Series) -> str:
+    """The concentrations of a run in a sentence."""
+    over = f"over {_g(found.t[-1])} s"
+    parts = [change(name, values, "mol/m³") for name, values in found.concentrations.items()]
+    if not parts:
+        return f"No concentration changes {over}."
+    return "; ".join(parts) + f", {over}."
+
+
+def temperature_summary(found: Series) -> str:
+    """The temperature of a run in a sentence, in °C."""
+    return change("The temperature", np.asarray(found.temperature) - 273.15, "°C",
+                  f"over {_g(found.t[-1])} s") + "."
+
+
+def sweep_summary(column: str, rows: list[tuple[float, dict[str, float]]]) -> str:
+    """Where each species ends highest and lowest over a sweep, in a sentence."""
+    if not rows:
+        return "The sweep has no points."
+    name, unit = _unit(column)
+    unit = f" {unit}" if unit else ""
+    parts = []
+    for species in rows[0][1]:
+        values = [(finals[species], x) for x, finals in rows]
+        (low, at_low), (high, at_high) = min(values), max(values)
+        parts.append(f"{species} ends highest, {_g(high)} mol/m³, at {_g(at_high)}{unit}, and "
+                     f"lowest, {_g(low)} mol/m³, at {_g(at_low)}{unit}")
+    return (f"As {name[0].lower() + name[1:]} goes from {_g(rows[0][0])} to "
+            f"{_g(rows[-1][0])}{unit}: " + "; ".join(parts) + ".")
+
+
+def _unit(axis: str) -> tuple[str, str]:
+    """An axis title "name / (unit)" as its name and unit."""
+    name, _, unit = axis.partition(" / ")
+    if unit.startswith("(") and unit.endswith(")"):
+        unit = unit[1:-1]
+    return name, unit
+
+
+def law_summary(law: Law) -> str:
+    """The setup's model on a law's chart, in a sentence."""
+    values = [value for _, model, value in law.rows if model == law.chosen]
+    xs = [x for x, model, _ in law.rows if model == law.chosen]
+    x_name, x_unit = _unit(law.x)
+    y_name, y_unit = _unit(law.y)
+    y_name = y_name[0].lower() + y_name[1:]
+    return (f"{law.chosen}: " + change(f"the {y_name}", values, y_unit,
+                                       f"as {x_name.lower()} goes from {_g(xs[0])} to "
+                                       f"{_g(xs[-1])} {x_unit}") + ".")
+
+
+def law_table(law: Law) -> dict[str, list[float]]:
+    """A law's chart as columns: its x, then a column for each model."""
+    first = law.rows[0][1]
+    columns: dict[str, list[float]] = {law.x: [x for x, model, _ in law.rows if model == first]}
+    for _, model, value in law.rows:
+        columns.setdefault(model, []).append(value)
+    return columns

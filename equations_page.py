@@ -3,6 +3,7 @@
 The content comes from model_equations, which the tests check without Streamlit.
 """
 
+import io
 from dataclasses import asdict, fields
 from urllib.parse import urlencode
 
@@ -220,6 +221,22 @@ def laws(options: me.Options, charge: int) -> dict:
 CHARGES = (1, 2, 3)
 
 
+def described(chart, summary: str, table: pd.DataFrame) -> None:
+    """A chart with what it shows in words, for those who cannot see it: its summary as
+    the description a screen reader reads and as a caption, and its data as a table."""
+    st.altair_chart(chart.properties(description=summary), width="stretch")
+    st.caption(summary)
+    with st.expander("Show the data", icon=":material/table:"):
+        st.dataframe(table, hide_index=True, width="stretch")
+
+
+def _runs_summary(runs: dict, summary) -> str:
+    """A summary of each run, named by its label when there are several."""
+    if len(runs) == 1:
+        return summary(next(iter(runs.values())))
+    return " ".join(f"{label}: {summary(found)}" for label, found in runs.items())
+
+
 def law_chart(law: me.Law) -> None:
     """A chart of a constitutive law: the setup's model over the faint others."""
     data = pd.DataFrame(law.rows, columns=["x", "model", "value"])
@@ -238,7 +255,8 @@ def law_chart(law: me.Law) -> None:
         rule = alt.Chart(pd.DataFrame({"x": [law.limit]})).mark_rule(strokeDash=[4, 4]).encode(
             x="x:Q")
         lines = lines + rule
-    st.altair_chart(lines.properties(title=law.title), width="stretch")
+    described(lines.properties(title=law.title), me.law_summary(law),
+              pd.DataFrame(me.law_table(law)))
     st.caption(law.caption)
 
 
@@ -293,7 +311,8 @@ def run_charts(runs: dict) -> None:
                           legend=alt.Legend(orient="bottom") if len(labels) > 1 else None)
     log = st.toggle("Logarithmic concentration axis", key="log_axis",
                     help="Species far apart in concentration show on one chart.")
-    st.altair_chart(
+    csv = me.results_csv(runs)
+    described(
         alt.Chart(_long(runs), title="Concentrations").mark_line().encode(
             x=alt.X("t:Q", title="t / s"),
             y=alt.Y("c:Q", title="c / (mol/m³)",
@@ -302,21 +321,22 @@ def run_charts(runs: dict) -> None:
             strokeDash=dash, detail="run:N",
             tooltip=["run", "species", alt.Tooltip("t:Q", format=".3g"),
                      alt.Tooltip("c:Q", format=".4g")]),
-        width="stretch")
+        _runs_summary(runs, me.run_summary), pd.read_csv(io.StringIO(csv)))
     heated = {label: found for label, found in runs.items() if found.temperature is not None}
     if heated:
         temperatures = pd.DataFrame([(label, t, T) for label, found in heated.items()
                                      for t, T in zip(found.t, found.temperature)],
                                     columns=["run", "t", "T"])
-        st.altair_chart(
+        described(
             alt.Chart(temperatures, title="Temperature").mark_line().encode(
                 x=alt.X("t:Q", title="t / s"),
                 y=alt.Y("T:Q", title="T / K", scale=alt.Scale(zero=False)),
                 strokeDash=dash, detail="run:N",
                 tooltip=["run", alt.Tooltip("t:Q", format=".3g"),
                          alt.Tooltip("T:Q", format=".6g")]),
-            width="stretch")
-    st.download_button("The results as CSV", me.results_csv(runs),
+            _runs_summary(heated, me.temperature_summary),
+            temperatures.rename(columns={"t": "t / s", "T": "T / K"}))
+    st.download_button("The results as CSV", csv,
                        file_name="reaction_model_results.csv", mime="text/csv",
                        icon=":material/download:", key="download_csv")
 
@@ -418,7 +438,8 @@ def sweep(options: me.Options, run: me.Conditions) -> None:
                              for species, c in found.items()],
                             columns=["x", "species", "c"])
         log = st.toggle("Logarithmic concentration axis", key="sweep_log")
-        st.altair_chart(
+        csv = me.sweep_csv(column, swept["rows"])
+        described(
             alt.Chart(long, title="At the end of each run").mark_line(point=True).encode(
                 x=alt.X("x:Q", title=column, scale=alt.Scale(zero=False)),
                 y=alt.Y("c:Q", title="c / (mol/m³)",
@@ -426,8 +447,8 @@ def sweep(options: me.Options, run: me.Conditions) -> None:
                 color=alt.Color("species:N", title=None),
                 tooltip=["species", alt.Tooltip("x:Q", title=column, format=".4g"),
                          alt.Tooltip("c:Q", format=".4g")]),
-            width="stretch")
-        st.download_button("The sweep as CSV", me.sweep_csv(column, swept["rows"]),
+            me.sweep_summary(column, swept["rows"]), pd.read_csv(io.StringIO(csv)))
+        st.download_button("The sweep as CSV", csv,
                            file_name="reaction_model_sweep.csv", mime="text/csv",
                            icon=":material/download:", key="download_sweep")
 

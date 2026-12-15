@@ -485,6 +485,51 @@ def test_a_column_has_no_sweep():
     assert not [box for box in at.main.selectbox if box.key == "sweep_name"]
 
 
+def described(at):
+    """Each chart's description, by title, with whether its caption shows the same."""
+    captions = [caption.value for caption in at.main.caption]
+    return {title: (spec.get("description"), spec.get("description") in captions)
+            for title, spec in charts(at).items()}
+
+
+def data_tables(at):
+    return [expander for expander in at.main.expander if expander.label == "Show the data"]
+
+
+def test_every_chart_says_what_it_shows_and_has_its_data_as_a_table():
+    at = start()
+    at.sidebar.toggle(key="option_programme").set_value(True).run()
+    at.button(key="run_script").click().run()
+    at.button(key="run_sweep").click().run()
+    assert not at.exception
+    found = described(at)
+    assert set(found) == LAW_CHARTS | {"Concentrations", "Temperature", "At the end of each run"}
+    for title, (description, captioned) in found.items():
+        assert description and captioned, title
+    assert "HAc falls from 100 to 98.3 mol/m³" in found["Concentrations"][0]
+    assert found["Temperature"][0] == "The temperature rises from 25 to 45 °C over 10 s."
+    assert found["Equilibrium constant by temperature"][0].startswith("Van't Hoff: the ")
+    assert found["At the end of each run"][0].startswith(
+        "As acetic acid goes from 10 to 200 mol/m³: HAc ends highest")
+    tables = data_tables(at)
+    assert len(tables) == len(found)
+    assert all(len(table.dataframe) == 1 for table in tables)
+
+
+def test_the_summary_of_kept_runs_names_each_run():
+    at = start()
+    at.button(key="run_script").click().run()
+    keep(at)
+    condition(at, "pH", 5.0)
+    at.button(key="run_script").click().run()
+    summary = described(at)["Concentrations"][0]
+    assert summary.startswith("This run: ") and " The example: " in summary
+    table = next(frame for frame in (table.dataframe[0].value for table in data_tables(at))
+                 if "t / s" in frame.columns)
+    assert list(table.columns)[0] == "run"
+    assert set(table["run"]) == {"This run", "The example"}
+
+
 def test_the_script_follows_the_conditions_of_the_run():
     at = start()
     at.number_input(key="run_acid_concentration").set_value(50.0).run()
