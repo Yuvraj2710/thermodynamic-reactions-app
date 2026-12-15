@@ -432,6 +432,10 @@ def sweep(options: me.Options, run: me.Conditions) -> None:
                            icon=":material/download:", key="download_sweep")
 
 
+def _dismiss() -> None:
+    st.session_state["intro_dismissed"] = True
+
+
 options = setup()
 conditions = run_conditions(options)
 script = me.python_script(options, conditions)
@@ -441,6 +445,18 @@ st.caption("Pick a setup in the sidebar. The page sets out the equations the pac
            "for it, the symbols with the arguments that give them, and a script that builds "
            "the model.")
 st.markdown(me.summary(options))
+
+
+# A visitor who comes to the page as it opens, rather than by a link to a setup, may be
+# new to it: point the way to the getting started page, until dismissed.
+if not st.query_params and not st.session_state.get("intro_dismissed"):
+    with st.container(border=True, horizontal=True, vertical_alignment="center"):
+        st.markdown("New here? The getting started page explains the package and the app, "
+                    "and opens the example setups.")
+        st.page_link("getting_started_page.py", label="Getting started",
+                     icon=":material/school:")
+        st.button("Dismiss", key="dismiss_intro", icon=":material/close:", type="tertiary",
+                  on_click=_dismiss)
 
 # What a visitor takes away, at the top rather than at the end of a long page. A row
 # that wraps, rather than columns, which squash on a narrow screen.

@@ -66,6 +66,59 @@ def reference_page():
     return at.switch_page("reference_page.py").run()
 
 
+# ── the getting started page ─────────────────────────────────────────────────
+
+def getting_started():
+    at = start()
+    return at.switch_page("getting_started_page.py").run()
+
+
+def test_the_getting_started_page_explains_the_package_and_the_app():
+    at = getting_started()
+    assert not at.exception
+    assert at.title[0].value == "Getting started"
+    headers = [header.value for header in at.header]
+    assert headers == ["How this app works", "Reading the equations", "Running the model",
+                       "Start from an example", "More"]
+    text = " ".join(texts(at))
+    for words in ("Where the reaction runs", "ThermodynamicReaction", "MassActionReaction",
+                  "EnzymaticReaction", "kinetic", "Symbols", "API reference", "Jupyter notebook",
+                  "sweep", "README"):
+        assert words in text, words
+
+
+def test_the_getting_started_page_comes_first_in_the_navigation():
+    source = (APP / "streamlit_app.py").read_text()
+    pages = re.findall(r'st\.Page\("([a-z_]+)\.py"', source)
+    assert pages == ["getting_started_page", "equations_page", "reference_page"]
+    # The model equations page stays at the address of the site, where shared links point.
+    assert re.search(r'"equations_page\.py"[^)]*default=True', source)
+
+
+@pytest.mark.parametrize("number, name", list(enumerate(me.EXAMPLES)))
+def test_an_example_opens_the_model_equations_page_at_its_setup(number, name):
+    at = getting_started()
+    assert me.summary(me.EXAMPLES[name]) in [caption.value for caption in at.main.caption]
+    at.button(key=f"open_example_{number}").click().run()
+    assert not at.exception
+    assert at.title[0].value == "Model equations"
+    assert at.main.markdown[0].value == me.summary(me.EXAMPLES[name])
+    assert dict(at.query_params) == me.to_query(me.EXAMPLES[name])
+
+
+def test_the_model_equations_page_points_newcomers_to_getting_started():
+    at = start()
+    assert [link.proto.page for link in at.main.get("page_link")]
+    at.button(key="dismiss_intro").click().run()
+    assert not at.exception
+    assert not at.main.get("page_link")
+    # A link to a setup is a visitor who knows the way: no pointer for them.
+    linked = AppTest.from_file(str(APP / "streamlit_app.py"), default_timeout=60)
+    linked.query_params["mode"] = "equil"
+    linked.run()
+    assert not linked.main.get("page_link")
+
+
 # ── the model equations page ─────────────────────────────────────────────────
 
 def test_the_default_setup_renders_its_equations():

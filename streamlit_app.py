@@ -36,6 +36,8 @@ st.html("""<style>
 </style>""")
 
 page = st.navigation([
+    st.Page("getting_started_page.py", title="Getting started", icon=":material/school:",
+            url_path="getting-started"),
     st.Page("equations_page.py", title="Model equations", icon=":material/function:",
             default=True),
     st.Page("reference_page.py", title="API reference", icon=":material/menu_book:",
