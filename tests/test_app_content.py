@@ -369,3 +369,64 @@ def test_the_script_writes_the_proton_concentration_of_a_ph():
     assert me._proton_code(7.0) == "1e-4"
     assert me._proton_code(3.0) == "1e0"
     assert float(me._proton_code(7.5)) == pytest.approx(10 ** -4.5, rel=1e-3)
+
+
+# ── the laws drawn next to the equations ─────────────────────────────────────
+
+def test_a_setup_plots_the_laws_it_uses_under_their_sections():
+    for options in covering():
+        o = me.normalise(options)
+        found = me.laws(o)
+        assert set(found) <= {section.title for section in me.sections(o)}, o
+        kinds = {law.title for law in found.values()}
+        assert ("Activity coefficients by ionic strength" in kinds) == (o.activity_model != "ideal")
+        assert ("Equilibrium constant by temperature" in kinds) == o.has_equilibrium_constant
+        assert ("Rate constant by temperature" in kinds) == o.has_rate_constant
+
+
+def law(options, title, charge=1):
+    """The chart of a setup's law with the given title."""
+    return next(law for law in me.laws(options, charge).values() if law.title == title)
+
+
+def curve(law, model):
+    return {x: value for x, label, value in law.rows if label == model}
+
+
+@pytest.mark.parametrize("form", list(me.EQUILIBRIUM_CONSTANTS))
+def test_the_equilibrium_constant_drawn_is_the_one_the_script_builds(form):
+    options = me.Options(equilibrium_constant=form)
+    namespace, _, _ = me.run_script(me.python_script(options), main=False)
+    drawn = law(options, "Equilibrium constant by temperature")
+    assert drawn.chosen == me.EQUILIBRIUM_CONSTANTS[form]
+    for x, value in curve(drawn, drawn.chosen).items():
+        assert value == pytest.approx(namespace["K"].K(x + 273.15), rel=1e-12)
+    # Every form is fitted to the same example, so they meet at 25 °C.
+    for model in me.EQUILIBRIUM_CONSTANTS.values():
+        assert curve(drawn, model)[25.0] == pytest.approx(me.ACID.K, rel=1e-2)
+
+
+@pytest.mark.parametrize("reaction", ["thermodynamic", "mass_action"])
+@pytest.mark.parametrize("form", list(me.RATE_CONSTANTS))
+def test_the_rate_constant_drawn_is_the_one_the_script_builds(reaction, form):
+    options = me.Options(reaction=reaction, rate_constant=form)
+    namespace, _, _ = me.run_script(me.python_script(options), main=False)
+    drawn = law(options, "Rate constant by temperature")
+    assert drawn.chosen == me.RATE_CONSTANTS[form]
+    for x, value in curve(drawn, drawn.chosen).items():
+        assert value == pytest.approx(namespace["kf"].kf(x + 273.15), rel=1e-12)
+
+
+def test_the_activity_coefficients_fall_with_ionic_strength_and_charge():
+    options = me.Options(activity="debye_huckel")
+    one = law(options, "Activity coefficients by ionic strength")
+    two = law(options, "Activity coefficients by ionic strength", charge=2)
+    assert one.chosen == "Extended Debye-Hückel" and one.limit == 0.1
+    assert set(curve(one, "Ideal").values()) == {1.0}
+    for model in ("Extended Debye-Hückel", "Davies", "SIT"):
+        assert curve(one, model)[0.0] == 1.0
+        assert curve(two, model)[0.1] < curve(one, model)[0.1] < 1.0
+    # Davies at 0.5 mol/L for a monovalent ion, log γ = -0.509 (√I/(1+√I) - 0.3 I)
+    root = 0.5 ** 0.5
+    assert curve(one, "Davies")[0.5] == pytest.approx(10 ** (-0.509 * (root / (1 + root) - 0.15)))
+    assert "+2" in two.y

@@ -215,12 +215,66 @@ def charts(at):
     return found
 
 
+RUN_CHARTS = {"Concentrations", "Temperature"}
+
+
+def run_charts(at):
+    """The charts of a batch run, without those of the laws on the Equations tab."""
+    return {title: spec for title, spec in charts(at).items() if title in RUN_CHARTS}
+
+
+LAW_CHARTS = {"Activity coefficients by ionic strength", "Equilibrium constant by temperature",
+              "Rate constant by temperature"}
+
+
+def chosen(spec):
+    """The model a law chart draws over the others, from its opacity condition."""
+    condition = spec["layer"][0] if "layer" in spec else spec
+    test = condition["encoding"]["opacity"]["condition"]["test"]
+    return re.search(r"=== ['\"](.*)['\"]", test).group(1)
+
+
+def test_the_equations_plot_the_laws_the_setup_uses():
+    at = start()
+    assert not at.exception
+    assert set(charts(at)) == LAW_CHARTS
+    assert chosen(charts(at)["Activity coefficients by ionic strength"]) == "Davies"
+    assert chosen(charts(at)["Equilibrium constant by temperature"]) == "Van't Hoff"
+    # A law's chart comes under its section, with a caption to read it by.
+    assert any("The models hold up to about" in caption.value for caption in at.main.caption)
+
+
+def test_a_law_chart_follows_the_sidebar():
+    at = start()
+    choose(at, "activity", "sit")
+    choose(at, "rate_constant", "tabulated")
+    assert chosen(charts(at)["Activity coefficients by ionic strength"]) == "SIT"
+    assert chosen(charts(at)["Rate constant by temperature"]) == "Tabulated"
+    choose(at, "activity", "ideal")
+    assert set(charts(at)) == LAW_CHARTS - {"Activity coefficients by ionic strength"}
+
+
+def test_the_activity_chart_takes_the_charge_of_the_ion():
+    at = start()
+    title = "Activity coefficients by ionic strength"
+    assert "charge +1" in charts(at)[title]["layer"][0]["encoding"]["y"]["title"]
+    at.main.get("button_group")[0].set_value(2).run()
+    assert not at.exception
+    assert "charge +2" in charts(at)[title]["layer"][0]["encoding"]["y"]["title"]
+
+
+def test_the_law_charts_can_be_turned_off():
+    at = start()
+    at.toggle(key="show_laws").set_value(False).run()
+    assert not charts(at)
+
+
 def test_running_a_batch_plots_the_concentrations():
     at = start()
-    assert not charts(at)
+    assert not run_charts(at)
     at.button(key="run_script").click().run()
     assert not at.exception
-    assert set(charts(at)) == {"Concentrations"}
+    assert set(run_charts(at)) == {"Concentrations"}
     csv = at.main.get("download_button")[-1]
     assert csv.proto.label == "The results as CSV"
 
@@ -231,14 +285,14 @@ def test_the_results_stay_through_a_rerun_and_go_with_the_setup():
     at.toggle(key="log_axis").set_value(True).run()
     assert charts(at)["Concentrations"]["encoding"]["y"]["scale"] == {"type": "log"}
     choose(at, "rate_constant", "fixed")
-    assert not charts(at)
+    assert not run_charts(at)
 
 
 def test_a_temperature_that_changes_has_a_chart_of_its_own():
     at = start()
     at.sidebar.toggle(key="option_programme").set_value(True).run()
     at.button(key="run_script").click().run()
-    assert set(charts(at)) == {"Concentrations", "Temperature"}
+    assert set(run_charts(at)) == {"Concentrations", "Temperature"}
 
 
 def test_the_script_follows_the_conditions_of_the_run():
@@ -305,7 +359,7 @@ def test_the_rows_of_the_page_wrap_rather_than_squash():
     assert not at.main.columns
     found = rows(at)
     assert [None, "download_tex", "download_py"] in found   # the share popover, then the downloads
-    assert ["show_description", "show_assumptions", "show_source"] in found
+    assert ["show_description", "show_assumptions", "show_source", "show_laws"] in found
     assert [f"run_acid_{name}" for name in ("concentration", "salt", "pH", "t_end", "T")] in found
 
 

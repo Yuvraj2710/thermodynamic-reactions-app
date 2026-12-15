@@ -1545,3 +1545,120 @@ def series(namespace: dict) -> Optional[Series]:
 def solver_fields(group: dict) -> set[str]:
     """The field names in a solver input group."""
     return {name for name in group if re.fullmatch(r"[A-Z_]+", name)}
+
+
+# The laws a setup's constants follow, as curves to plot next to their equations. Each
+# curve comes from the package itself, built by the same lines the script writes, so it
+# is what a run computes.
+
+#: Temperatures the equilibrium and rate constants are drawn over, 5 to 65 °C.
+LAW_TEMPERATURES = np.linspace(278.15, 338.15, 61)
+#: Ionic strengths the activity coefficients are drawn over, in mol/L.
+LAW_IONIC_STRENGTHS = np.linspace(0.0, 1.0, 101)
+#: The ionic strength in mol/L up to which each activity model holds.
+ACTIVITY_LIMITS = {"debye_huckel": 0.1, "davies": 0.5, "sit": 3.5}
+
+
+@dataclass(frozen=True)
+class Law:
+    """A chart of how a constant of the setup changes, for the section of that title.
+
+    rows holds a point of each model's curve as (x, model, value); chosen is the label of
+    the model the setup uses, which the chart draws over the others."""
+
+    section: str
+    title: str
+    x: str
+    y: str
+    rows: tuple[tuple[float, str, float], ...]
+    chosen: str
+    log_y: bool
+    caption: str
+    limit: Optional[float] = None   # where the chosen model stops holding, on the x axis
+
+
+def _built(lines: list[str], name: str):
+    """The object the script lines give to `name`, made by the package."""
+    import reactions as rx
+    namespace = {"rx": rx, "math": math, "R": R, "T_REF": T_REF}
+    exec("\n".join(lines), namespace)
+    return namespace[name]
+
+
+def _temperature_rows(curve: Callable[[float], float]) -> list[tuple[float, float]]:
+    return [(round(float(T) - 273.15, 6), float(curve(float(T)))) for T in LAW_TEMPERATURES]
+
+
+def _equilibrium_constant_law(o: Options) -> Law:
+    ex = _example(o)
+    rows = []
+    for form, label in EQUILIBRIUM_CONSTANTS.items():
+        K = _built(_equilibrium_constant_code(replace(o, equilibrium_constant=form), ex), "K")
+        rows += [(T, label, value) for T, value in _temperature_rows(K.K)]
+    return Law(_equilibrium_constant(o).title, "Equilibrium constant by temperature",
+               "Temperature / °C", "Equilibrium constant K",
+               tuple(rows), EQUILIBRIUM_CONSTANTS[o.equilibrium_constant], True,
+               f"K of `{ex.equation}` from 5 to 65 °C. The forms meet at 25 °C, where the "
+               "example gives K (the polynomial to within its fit); a table holds its end values outside its range "
+               f"({TABLE_TEMPERATURES[0] - 273.15:g} to {TABLE_TEMPERATURES[-1] - 273.15:g} °C).")
+
+
+def _rate_constant_law(o: Options) -> Law:
+    ex = _example(o)
+    mass_action = o.reaction == "mass_action"
+    unit = "1/s" if mass_action else "mol/(m³ s)"
+    rows = []
+    for form, label in RATE_CONSTANTS.items():
+        kf = _built(_reaction_code(replace(o, rate_constant=form), ex), "kf")
+        rows += [(T, label, value) for T, value in _temperature_rows(kf.kf)]
+    other = " The reverse constant k_r takes the same form." if mass_action else ""
+    return Law(_rate_constant(o).title, "Rate constant by temperature",
+               "Temperature / °C", f"Forward rate constant k_f / ({unit})",
+               tuple(rows), RATE_CONSTANTS[o.rate_constant], True,
+               f"k_f of `{ex.equation}` from 5 to 65 °C, with an activation energy of "
+               f"{ex.Ea / 1e3:g} kJ/mol where the form has one.{other}")
+
+
+def _activity_law(o: Options, charge: int) -> Law:
+    import reactions as rx
+    models = {
+        "ideal": rx.ActivityCoefficientIdeal(),
+        "debye_huckel": rx.ActivityCoefficientDebyeHuckel(),
+        "davies": rx.ActivityCoefficientDavies(),
+        # The interaction term depends on the other species, so the curve has the
+        # Debye-Hückel term alone, as for an ion with no partner of opposite charge.
+        "sit": rx.ActivityCoefficientSIT(epsilon={}),
+    }
+    state = rx.State(c=np.zeros(1), T=T_REF, species_names=["X"])
+    charges = np.array([float(charge)])
+    rows = []
+    for model, made in models.items():
+        label = ACTIVITIES[model]
+        for I in LAW_IONIC_STRENGTHS:
+            gamma = made.activity(state, rx.AuxiliaryState(I=float(I) * 1000.0), charges)
+            rows.append((round(float(I), 6), label, float(gamma[0])))
+    limits = ", ".join(f"{ACTIVITIES[model]} to {limit:g} mol/L"
+                       for model, limit in ACTIVITY_LIMITS.items())
+    return Law(_activity_coefficients(o).title, "Activity coefficients by ionic strength",
+               "Ionic strength / (mol/L)",
+               f"Activity coefficient of an ion of charge {charge:+d}", tuple(rows),
+               ACTIVITIES[o.activity_model], False,
+               f"At 25 °C. The models hold up to about: {limits}; the dashed line marks the "
+               "limit of the chosen one. The SIT curve leaves out the interactions with ions "
+               "of opposite charge, which depend on the species.",
+               ACTIVITY_LIMITS.get(o.activity_model))
+
+
+def laws(options: Options, charge: int = 1) -> dict[str, Law]:
+    """Charts of the constitutive laws a setup uses, by the title of their section.
+
+    The activity coefficients are drawn for an ion of the given charge."""
+    o = normalise(options)
+    found = []
+    if o.activity_model != "ideal":
+        found.append(_activity_law(o, charge))
+    if o.has_equilibrium_constant:
+        found.append(_equilibrium_constant_law(o))
+    if o.has_rate_constant:
+        found.append(_rate_constant_law(o))
+    return {law.section: law for law in found}

@@ -205,6 +205,38 @@ def reference_link(name: str) -> "str | None":
     return f"api-reference?{urlencode({'name': name})}" if name in rx.__all__ else None
 
 
+@st.cache_data(show_spinner=False)
+def laws(options: me.Options, charge: int) -> dict:
+    """The charts of the laws of a setup, which take the package a moment to draw."""
+    return me.laws(options, charge)
+
+
+#: The charges the activity coefficients can be drawn for.
+CHARGES = (1, 2, 3)
+
+
+def law_chart(law: me.Law) -> None:
+    """A chart of a constitutive law: the setup's model over the faint others."""
+    data = pd.DataFrame(law.rows, columns=["x", "model", "value"])
+    chosen = alt.datum.model == law.chosen
+    scale = alt.Scale(type="log") if law.log_y else alt.Scale(zero=False)
+    lines = alt.Chart(data).mark_line().encode(
+        x=alt.X("x:Q", title=law.x),
+        y=alt.Y("value:Q", title=law.y, scale=scale),
+        color=alt.Color("model:N", title=None, legend=alt.Legend(orient="bottom")),
+        opacity=alt.condition(chosen, alt.value(1.0), alt.value(0.35)),
+        strokeWidth=alt.condition(chosen, alt.value(3.0), alt.value(1.5)),
+        tooltip=[alt.Tooltip("model:N", title="Model"), alt.Tooltip("x:Q", title=law.x),
+                 alt.Tooltip("value:Q", title=law.y, format=".4g")],
+    )
+    if law.limit is not None and law.limit <= data["x"].max():
+        rule = alt.Chart(pd.DataFrame({"x": [law.limit]})).mark_rule(strokeDash=[4, 4]).encode(
+            x="x:Q")
+        lines = lines + rule
+    st.altair_chart(lines.properties(title=law.title), width="stretch")
+    st.caption(law.caption)
+
+
 def _ran(script: str) -> None:
     st.session_state["ran"] = script
 
@@ -282,11 +314,16 @@ with equations_tab:
                                      key="show_assumptions")
         show_source = st.toggle("Show LaTeX source", value=False, key="show_source",
                                 help="Put the LaTeX of each equation under it, to copy.")
+        show_laws = st.toggle("Plot the laws", value=True, key="show_laws",
+                              help="Under the activity coefficients and the constants, a chart "
+                                   "of how they change, with the other models to compare.")
 
     if show_assumptions:
         st.subheader("Assumptions")
         st.markdown("\n".join(f"- {text}" for text in me.assumptions(options)))
 
+    charge = st.session_state.get("law_charge") or 1
+    found_laws = laws(options, charge) if show_laws else {}
     for section in me.sections(options):
         st.subheader(section.title)
         if describe and section.text:
@@ -297,6 +334,12 @@ with equations_tab:
                 st.code(equation, language="latex")
         if describe and section.after:
             st.markdown(section.after)
+        law = found_laws.get(section.title)
+        if law is not None:
+            if law.section.startswith("Activity coefficients"):
+                st.segmented_control("Charge of the ion", CHARGES, default=1, key="law_charge",
+                                     format_func=lambda z: f"{z:+d}")
+            law_chart(law)
 
     found = me.references(options)
     if found:
