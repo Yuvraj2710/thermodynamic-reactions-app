@@ -608,3 +608,70 @@ def test_each_law_in_a_sentence_and_a_table():
                                       "1 mol/L.")
     arrhenius = law(me.Options(), "Rate constant by temperature")
     assert "mol/(m³ s) as temperature goes from 5 to 65 °C" in me.law_summary(arrhenius)
+
+
+# ── the constants of the reaction ────────────────────────────────────────────
+
+def test_the_example_constants_give_the_example_script():
+    for options in covering():
+        assert me.python_script(options, constants=me.constants(options)) == me.python_script(options)
+
+
+def test_a_setup_offers_the_constants_its_script_uses():
+    for options in covering():
+        example = me.constants(options)
+        shown = me.shown_constants(options, example)
+        assert me.from_shown(options, shown) == example, options
+        script = me.python_script(options)
+        for name, value in shown.items():
+            field = me.CONSTANT_INPUTS[name]
+            other = field.high if value != field.high else field.low
+            changed = me.from_shown(options, shown | {name: other})
+            assert me.python_script(options, constants=changed) != script, (options, name)
+            assert field.low <= value <= field.high, (options, name)
+    assert list(me.shown_constants(me.Options(), me.constants(me.Options()))) == ["pKa", "dH", "kf", "Ea"]
+    enzyme = me.Options(reaction="enzymatic", rate_law="hill", ph_dependent=True)
+    assert list(me.shown_constants(enzyme, me.constants(enzyme))) == ["Vmax", "Km", "n", "pKa1", "pKa2"]
+
+
+def test_a_changed_pka_reaches_the_script_the_laws_and_the_label():
+    options = me.Options()
+    changed = me.from_shown(options, me.shown_constants(options, me.constants(options)) | {"pKa": 5.2})
+    assert changed.K == pytest.approx(10 ** -5.2)
+    script = me.python_script(options, constants=changed)
+    assert "K(T_REF) = 10**-5.2" in script and "rx.pKa(5.2, dH=dH)" in script
+    drawn = law(options, "Equilibrium constant by temperature")
+    moved = next(law for law in me.laws(options, constants=changed).values()
+                 if law.title == drawn.title)
+    assert curve(moved, moved.chosen)[25.0] == pytest.approx(10 ** -5.2)
+    assert me.run_label(options, me.conditions(options), changed) == "pKa 5.2"
+    assert me.run_label(options, me.conditions(options), me.constants(options)) == "The example"
+    assert "10**-5.2" in me.notebook(options, constants=changed)
+    run = me.conditions(options)
+    assert all("10**-5.2" in script for _, script in
+               me.sweep_scripts(options, run, "pH", [5.0, 6.0], changed))
+
+
+def test_a_faster_enzyme_converts_more():
+    options = me.Options(reaction="enzymatic")
+    example = me.constants(options)
+    faster = replace(example, Vmax=2.0)
+    names = me.reaction_species(options)
+    slow, _, _ = me.run_script(me.python_script(options))
+    fast, _, _ = me.run_script(me.python_script(options, constants=faster))
+    assert "Vmax=2.0, Km=2.0" in me.python_script(options, constants=faster)
+    assert (me.final_concentrations(fast, names)["P"]
+            > me.final_concentrations(slow, names)["P"])
+
+
+@pytest.mark.parametrize("options", [
+    me.Options(), me.Options(mode="equil"), me.Options(reaction="mass_action"),
+    me.Options(reaction="enzymatic", rate_law="hill", ph_dependent=True, setting="energy_balance"),
+], ids=["kinetic", "equil", "mass_action", "enzyme"])
+def test_a_run_finishes_with_each_constant_at_either_end_of_its_range(options):
+    shown = me.shown_constants(options, me.constants(options))
+    for name in shown:
+        field = me.CONSTANT_INPUTS[name]
+        for value in (field.low, field.high):
+            constants = me.from_shown(options, shown | {name: value})
+            me.run_script(me.python_script(options, constants=constants))
