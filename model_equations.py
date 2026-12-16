@@ -1591,6 +1591,25 @@ CONDITION_LIMITS = {
 }
 
 
+#: The units the page can show concentrations in, with the factor from mol/m³, the
+#: package's unit: 1 mol/m³ is 1 mmol/L and 0.001 mol/L.
+UNITS = {"mol/m³": 1.0, "mmol/L": 1.0, "mol/L": 1e-3}
+DEFAULT_UNIT = "mol/m³"
+#: The conditions that are concentrations, which follow the unit shown.
+CONCENTRATIONS = ("concentration", "salt")
+
+
+def in_unit(value: float, unit: str) -> float:
+    """A concentration in mol/m³, in `unit`, to twelve figures: 0.1 mol/L is 100 mol/m³,
+    not 100.00000000000001."""
+    return float(f"{value * UNITS[unit]:.12g}")
+
+
+def from_unit(value: float, unit: str) -> float:
+    """A concentration in `unit`, in mol/m³, to twelve figures."""
+    return float(f"{value / UNITS[unit]:.12g}")
+
+
 def conditions(options: Options) -> Conditions:
     """The conditions the script of a batch setup runs at, unless the visitor changes them."""
     if normalise(options).reaction == "enzymatic":
@@ -1677,7 +1696,7 @@ def _main_code(o: Options, run: Conditions) -> list[str]:
 
 
 def python_script(options: Options, run: Optional[Conditions] = None,
-                  constants: Optional[Constants] = None) -> str:
+                  constants: Optional[Constants] = None, unit: str = DEFAULT_UNIT) -> str:
     """A script that builds the model of a setup and runs it, or writes its solver input.
 
     A batch script runs at the conditions `run`, by default those of conditions(), and
@@ -1707,8 +1726,12 @@ def python_script(options: Options, run: Optional[Conditions] = None,
     while imports and imports[0] == "":
         imports.pop(0)
     header = ['"""' + textwrap.fill(summary(o), 88, subsequent_indent=""), "",
-              "Made by the model equations page of the thermodynamic-reactions documentation app.",
-              '"""', ""]
+              "Made by the model equations page of the thermodynamic-reactions documentation app."]
+    if unit != DEFAULT_UNIT:
+        header += ["", textwrap.fill(
+            f"The page showed concentrations in {unit}; the package and this script work in "
+            f"mol/m³: 1 mol/m³ is 1 mmol/L and 0.001 mol/L.", 88)]
+    header += ['"""', ""]
     return "\n".join(header + imports + ["", ""] + body) + "\n"
 
 
@@ -1895,10 +1918,10 @@ _RUN_FLAGS = {
 }
 
 
-def _condition_text(name: str, value: float) -> str:
+def _condition_text(name: str, value: float, unit: str = DEFAULT_UNIT) -> str:
     return {
-        "concentration": f"{value:g} mol/m³",
-        "salt": f"NaCl {value:g} mol/m³",
+        "concentration": f"{in_unit(value, unit):g} {unit}",
+        "salt": f"NaCl {in_unit(value, unit):g} {unit}",
         "pH": f"pH {value:g}",
         "t_end": f"{value:g} s",
         "T": f"{value - 273.15:g} °C",
@@ -1906,7 +1929,7 @@ def _condition_text(name: str, value: float) -> str:
 
 
 def run_label(options: Options, run: Conditions,
-              constants: Optional[Constants] = None) -> str:
+              constants: Optional[Constants] = None, unit: str = DEFAULT_UNIT) -> str:
     """A short name for a batch run, by what sets it apart from the default setup and
     the example's conditions and constants: the run of the default setup as it opens is
     "The example"."""
@@ -1924,7 +1947,7 @@ def run_label(options: Options, run: Conditions,
     for field in fields(Conditions):
         value = getattr(run, field.name)
         if value != getattr(example, field.name):
-            parts.append(_condition_text(field.name, value))
+            parts.append(_condition_text(field.name, value, unit))
     if constants is not None:
         shown, example_shown = shown_constants(o, constants), shown_constants(o, _example_constants(o))
         parts += [CONSTANT_INPUTS[name].text.format(value) for name, value in shown.items()
@@ -1932,19 +1955,22 @@ def run_label(options: Options, run: Conditions,
     return ", ".join(parts) if parts else "The example"
 
 
-def _table(found: Series) -> dict[str, np.ndarray]:
-    """A run as columns: the time and each quantity that changes."""
-    table = {"t / s": found.t} | {f"{name} / (mol/m³)": values
-                                  for name, values in found.concentrations.items()}
+def _table(found: Series, unit: str = DEFAULT_UNIT) -> dict[str, np.ndarray]:
+    """A run as columns: the time and each quantity that changes, concentrations in unit."""
+    table = {"t / s": found.t} | {
+        f"{name} / ({unit})": values if unit == DEFAULT_UNIT
+        else np.array([in_unit(float(value), unit) for value in values])
+        for name, values in found.concentrations.items()}
     if found.temperature is not None:
         table["T / K"] = found.temperature
     return table
 
 
-def results_csv(runs: dict[str, Series]) -> str:
-    """The runs by label as CSV. A single run is a column to a quantity; with more, a
-    first column names the run of each row, and a quantity one run lacks is left empty."""
-    tables = {label: _table(found) for label, found in runs.items()}
+def results_csv(runs: dict[str, Series], unit: str = DEFAULT_UNIT) -> str:
+    """The runs by label as CSV, concentrations in unit. A single run is a column to a
+    quantity; with more, a first column names the run of each row, and a quantity one run
+    lacks is left empty."""
+    tables = {label: _table(found, unit) for label, found in runs.items()}
     several = len(tables) > 1
     header = list(dict.fromkeys(column for table in tables.values() for column in table))
     out = io.StringIO()
@@ -2003,12 +2029,22 @@ def sweep_scripts(options: Options, run: Conditions, name: str, values: list[flo
             for value in values]
 
 
-def sweep_csv(column: str, rows: list[tuple[float, dict[str, float]]]) -> str:
-    """A sweep as CSV: the swept condition, then the final concentration of each species."""
+def shown_sweep(rows: list[tuple[float, dict[str, float]]], unit: str,
+                concentration: bool) -> list[tuple[float, dict[str, float]]]:
+    """A sweep's rows with the final concentrations in unit, and the swept condition too
+    when it is a concentration."""
+    return [(in_unit(value, unit) if concentration else value,
+             {name: in_unit(c, unit) for name, c in finals.items()}) for value, finals in rows]
+
+
+def sweep_csv(column: str, rows: list[tuple[float, dict[str, float]]],
+              unit: str = DEFAULT_UNIT) -> str:
+    """A sweep as CSV: the swept condition, then the final concentration of each species,
+    as shown_sweep gives them in unit."""
     names = list(rows[0][1]) if rows else []
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    writer.writerow([column] + [f"{name} / (mol/m³)" for name in names])
+    writer.writerow([column] + [f"{name} / ({unit})" for name in names])
     for value, finals in rows:
         writer.writerow([repr(value)] + [repr(finals[name]) for name in names])
     return out.getvalue()
@@ -2044,12 +2080,13 @@ def _plot_code(options: Options) -> str:
 
 
 def notebook(options: Options, run: Optional[Conditions] = None,
-             link: Optional[str] = None, constants: Optional[Constants] = None) -> str:
+             link: Optional[str] = None, constants: Optional[Constants] = None,
+             unit: str = DEFAULT_UNIT) -> str:
     """The script of a setup as a Jupyter notebook: its description, the imports, the
     model a block to a cell, the run, and for a simulation a plot of the results.
 
     link, the address of the page at this setup, goes in the first cell."""
-    script = python_script(options, run, constants)
+    script = python_script(options, run, constants, unit)
     end = script.index('"""\n', 3)
     description = script[3:end].strip()
     head, main = script[end + 4:].split('\nif __name__ == "__main__":\n')
@@ -2058,6 +2095,9 @@ def notebook(options: Options, run: Optional[Conditions] = None,
 
     summary = description.partition("\n\nMade by")[0]
     intro = ["# The reaction model", "", " ".join(summary.split())]
+    if unit != DEFAULT_UNIT:
+        intro += ["", f"The page showed concentrations in {unit}; the package and this notebook "
+                      "work in mol/m³: 1 mol/m³ is 1 mmol/L and 0.001 mol/L."]
     if link:
         intro += ["", f"Made by the [model equations page]({link}) of the thermodynamic-reactions "
                       "documentation app, which opens at this setup."]
@@ -2103,10 +2143,11 @@ def change(name: str, values, unit: str = "", over: str = "") -> str:
     return f"{name} {verb} from {_g(first)} to {_g(last)}{unit}{tail}"
 
 
-def run_summary(found: Series) -> str:
-    """The concentrations of a run in a sentence."""
+def run_summary(found: Series, unit: str = DEFAULT_UNIT) -> str:
+    """The concentrations of a run in a sentence, in unit."""
     over = f"over {_g(found.t[-1])} s"
-    parts = [change(name, values, "mol/m³") for name, values in found.concentrations.items()]
+    parts = [change(name, np.asarray(values) * UNITS[unit], unit)
+             for name, values in found.concentrations.items()]
     if not parts:
         return f"No concentration changes {over}."
     return "; ".join(parts) + f", {over}."
@@ -2118,8 +2159,10 @@ def temperature_summary(found: Series) -> str:
                   f"over {_g(found.t[-1])} s") + "."
 
 
-def sweep_summary(column: str, rows: list[tuple[float, dict[str, float]]]) -> str:
-    """Where each species ends highest and lowest over a sweep, in a sentence."""
+def sweep_summary(column: str, rows: list[tuple[float, dict[str, float]]],
+                  concentration_unit: str = DEFAULT_UNIT) -> str:
+    """Where each species ends highest and lowest over a sweep, in a sentence: rows as
+    shown_sweep gives them in concentration_unit."""
     if not rows:
         return "The sweep has no points."
     name, unit = _unit(column)
@@ -2128,8 +2171,9 @@ def sweep_summary(column: str, rows: list[tuple[float, dict[str, float]]]) -> st
     for species in rows[0][1]:
         values = [(finals[species], x) for x, finals in rows]
         (low, at_low), (high, at_high) = min(values), max(values)
-        parts.append(f"{species} ends highest, {_g(high)} mol/m³, at {_g(at_high)}{unit}, and "
-                     f"lowest, {_g(low)} mol/m³, at {_g(at_low)}{unit}")
+        parts.append(f"{species} ends highest, {_g(high)} {concentration_unit}, at "
+                     f"{_g(at_high)}{unit}, and lowest, {_g(low)} {concentration_unit}, at "
+                     f"{_g(at_low)}{unit}")
     return (f"As {name[0].lower() + name[1:]} goes from {_g(rows[0][0])} to "
             f"{_g(rows[-1][0])}{unit}: " + "; ".join(parts) + ".")
 

@@ -653,6 +653,56 @@ def test_a_sweep_leaves_out_the_points_that_fail(monkeypatch):
     st.cache_data.clear()
 
 
+def test_a_unit_shows_every_concentration_in_it_and_keeps_the_run():
+    at = start()
+    at.button(key="run_script").click().run()
+    before = script(at)
+    at.radio(key="unit").set_value("mol/L").run()
+    assert not at.exception
+    concentration = at.number_input(key="run_acid_concentration")
+    assert concentration.value == 0.1 and concentration.label == "Acetic acid / (mol/L)"
+    assert at.number_input(key="run_acid_salt").value == 0.1
+    assert run_charts(at)["Concentrations"]["encoding"]["y"]["title"] == "c / (mol/L)"
+    assert "HAc falls from 0.1 to 0.0983 mol/L" in described(at)["Concentrations"][0]
+    assert dict(at.query_params) == {"unit": "mol/L"}
+    # The script stays in mol/m³ and says so; the code itself does not change.
+    assert "showed concentrations in mol/L" in script(at)
+    assert script(at).split('"""', 2)[2] == before.split('"""', 2)[2]
+    at.number_input(key="run_acid_concentration").set_value(0.05).run()
+    assert '"HAc": 50.0' in script(at)
+    at.radio(key="unit").set_value("mol/m³").run()
+    assert at.number_input(key="run_acid_concentration").value == 50.0
+    assert not at.query_params
+
+
+def test_a_link_with_a_unit_opens_the_page_in_it():
+    at = AppTest.from_file(str(APP / "streamlit_app.py"), default_timeout=60)
+    at.query_params["unit"] = "mmol/L"
+    at.run()
+    assert at.radio(key="unit").value == "mmol/L"
+    assert at.number_input(key="run_acid_concentration").label == "Acetic acid / (mmol/L)"
+    assert "unit=mmol%2FL" in at.main.code[0].value   # the share link keeps it
+    wrong = AppTest.from_file(str(APP / "streamlit_app.py"), default_timeout=60)
+    wrong.query_params["unit"] = "furlongs"
+    wrong.run()
+    assert wrong.radio(key="unit").value == "mol/m³"
+
+
+def test_a_sweep_of_a_concentration_runs_in_mol_per_cubic_metre_and_shows_the_unit():
+    at = start()
+    at.radio(key="unit").set_value("mol/L").run()
+    assert at.number_input(key="sweep_concentration_low").value == 0.01
+    at.number_input(key="sweep_points").set_value(3).run()
+    at.button(key="run_sweep").click().run()
+    assert not at.exception
+    assert [x for x, _ in sweep_points(at)["HAc"]] == [10.0, 105.0, 200.0]   # in mol/m³
+    spec = charts(at)["At the end of each run"]
+    assert spec["encoding"]["x"]["title"] == "Acetic acid / (mol/L)"
+    assert spec["encoding"]["y"]["title"] == "c / (mol/L)"
+    assert described(at)["At the end of each run"][0].startswith(
+        "As acetic acid goes from 0.01 to 0.2 mol/L")
+
+
 def test_the_script_follows_the_conditions_of_the_run():
     at = start()
     at.number_input(key="run_acid_concentration").set_value(50.0).run()
