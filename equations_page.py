@@ -116,15 +116,56 @@ def setup() -> me.Options:
                 shown = True
             values[name] = _option(name, allowed, values)
     options = me.normalise(me.Options(**values))
-    query = me.to_query(options)
+    query = address_query(options)
     if st.query_params.to_dict() != query:
         st.query_params.from_dict(query)
     return options
 
 
+def current_unit() -> str:
+    """The unit concentrations show in: a visit starts at the one its address names,
+    and keeps the visitor's choice from page to page."""
+    if "unit_choice" not in st.session_state:
+        asked = st.query_params.get("unit")
+        st.session_state["unit_choice"] = asked if asked in me.UNITS else me.DEFAULT_UNIT
+    return st.session_state["unit_choice"]
+
+
+def address_query(options: me.Options) -> dict[str, str]:
+    """The query of the page's address: the setup, and the unit unless it is the default."""
+    query = me.to_query(options)
+    if current_unit() != me.DEFAULT_UNIT:
+        query["unit"] = current_unit()
+    return query
+
+
+def _concentration_keys() -> list[str]:
+    """The session keys of every input that holds a concentration, in the unit shown."""
+    return ([f"run_{kind}_{name}" for kind in ("acid", "enzyme") for name in me.CONCENTRATIONS]
+            + [f"sweep_{name}_{end}" for name in me.CONCENTRATIONS for end in ("low", "high")])
+
+
+def _change_unit() -> None:
+    """Show the concentrations the inputs hold in the unit picked."""
+    old, new = st.session_state["unit_choice"], st.session_state["unit"]
+    for key in _concentration_keys():
+        if key in st.session_state:
+            st.session_state[key] = me.in_unit(me.from_unit(st.session_state[key], old), new)
+    st.session_state["unit_choice"] = new
+
+
+def unit_choice() -> None:
+    """The unit the page shows concentrations in."""
+    st.session_state["unit"] = current_unit()
+    st.radio("Show concentrations in", list(me.UNITS), key="unit", horizontal=True,
+             on_change=_change_unit,
+             help="The inputs, charts, tables and CSVs follow the unit. The script stays "
+                  "in mol/m³, the package's unit, which is the same as mmol/L.")
+
+
 def page_link(options: me.Options) -> str:
     """The address of the page at this setup."""
-    query = me.to_query(options)
+    query = address_query(options)
     return (st.context.url or "") + (f"?{urlencode(query)}" if query else "")
 
 
@@ -187,15 +228,28 @@ def run_conditions(options: me.Options) -> "me.Conditions | None":
         return None
     default = me.conditions(options)
     keys = _condition_keys(options)
+    unit = current_unit()
     for name, key in keys.items():
-        st.session_state.setdefault(key, getattr(default, name))
-    return me.Conditions(**{name: st.session_state[key] for name, key in keys.items()})
+        st.session_state.setdefault(key, _shown(name, getattr(default, name), unit))
+    return me.Conditions(**{name: me.from_unit(st.session_state[key], unit)
+                            if name in me.CONCENTRATIONS else st.session_state[key]
+                            for name, key in keys.items()})
+
+
+def _shown(name: str, value: float, unit: str) -> float:
+    """A condition as its input shows it: a concentration in unit."""
+    return me.in_unit(value, unit) if name in me.CONCENTRATIONS else value
+
+
+def _labelled(name: str, substance: str, unit: str) -> str:
+    """The label of a condition's input, with a concentration in unit."""
+    return CONDITIONS[name][0].format(substance).replace("mol/m³", unit)
 
 
 def _restore(options: me.Options) -> None:
     default = me.conditions(options)
     for name, key in _condition_keys(options).items():
-        st.session_state[key] = getattr(default, name)
+        st.session_state[key] = _shown(name, getattr(default, name), current_unit())
 
 
 def _constant_keys(options: me.Options) -> dict[str, str]:
@@ -246,12 +300,16 @@ def condition_inputs(options: me.Options, run: me.Conditions) -> None:
                      expanded=run != me.conditions(options)):
         st.caption("The script, its download and Run it follow these values.")
         substance = "Substrate" if options.reaction == "enzymatic" else "Acetic acid"
+        unit = current_unit()
         with st.container(horizontal=True):
             for name, key in _condition_keys(options).items():
-                label, format, step = CONDITIONS[name]
+                _, format, step = CONDITIONS[name]
                 low, high = me.CONDITION_LIMITS[name]
-                st.number_input(label.format(substance), min_value=low, max_value=high,
-                                step=step, format=format, key=key, width=INPUT_WIDTH)
+                st.number_input(_labelled(name, substance, unit),
+                                min_value=_shown(name, low, unit),
+                                max_value=_shown(name, high, unit),
+                                step=_shown(name, step, unit), format=format, key=key,
+                                width=INPUT_WIDTH)
         st.button("Back to the example's values", icon=":material/undo:",
                   key="restore_conditions", on_click=_restore, args=(options,),
                   disabled=run == me.conditions(options))
@@ -345,9 +403,10 @@ def _clear() -> None:
     kept_runs().clear()
 
 
-def _long(runs: dict) -> pd.DataFrame:
-    """The concentrations of runs by label, a row to a point."""
-    return pd.DataFrame([(label, t, name, value)
+def _long(runs: dict, unit: str) -> pd.DataFrame:
+    """The concentrations of runs by label, a row to a point, in unit."""
+    factor = me.UNITS[unit]
+    return pd.DataFrame([(label, t, name, value * factor)
                          for label, found in runs.items()
                          for name, values in found.concentrations.items()
                          for t, value in zip(found.t, values)],
@@ -362,17 +421,19 @@ def run_charts(runs: dict) -> None:
                           legend=alt.Legend(orient="bottom") if len(labels) > 1 else None)
     log = st.toggle("Logarithmic concentration axis", key="log_axis",
                     help="Species far apart in concentration show on one chart.")
-    csv = me.results_csv(runs)
+    unit = current_unit()
+    csv = me.results_csv(runs, unit)
     described(
-        alt.Chart(_long(runs), title="Concentrations").mark_line().encode(
+        alt.Chart(_long(runs, unit), title="Concentrations").mark_line().encode(
             x=alt.X("t:Q", title="t / s"),
-            y=alt.Y("c:Q", title="c / (mol/m³)",
+            y=alt.Y("c:Q", title=f"c / ({unit})",
                     scale=alt.Scale(type="log" if log else "linear")),
             color=alt.Color("species:N", title=None),
             strokeDash=dash, detail="run:N",
             tooltip=["run", "species", alt.Tooltip("t:Q", format=".3g"),
                      alt.Tooltip("c:Q", format=".4g")]),
-        _runs_summary(runs, me.run_summary), pd.read_csv(io.StringIO(csv)))
+        _runs_summary(runs, lambda found: me.run_summary(found, unit)),
+        pd.read_csv(io.StringIO(csv)))
     heated = {label: found for label, found in runs.items() if found.temperature is not None}
     if heated:
         temperatures = pd.DataFrame([(label, t, T) for label, found in heated.items()
@@ -463,19 +524,25 @@ def sweep(options: me.Options, run: me.Conditions, constants: me.Constants) -> N
         st.caption("Run the script once for each value of one condition, the others as "
                    "set above, and plot the concentrations at the end of each run.")
         substance = "Substrate" if options.reaction == "enzymatic" else "Acetic acid"
+        unit = current_unit()
         name = st.selectbox("Condition", list(CONDITIONS), key="sweep_name",
-                            format_func=lambda n: CONDITIONS[n][0].format(substance))
-        label, format, step = CONDITIONS[name]
-        low_limit, high_limit = me.CONDITION_LIMITS[name]
-        start, end = me.SWEEP_RANGES[name]
+                            format_func=lambda n: _labelled(n, substance, unit))
+        _, format, step = CONDITIONS[name]
+        low_limit, high_limit = (_shown(name, limit, unit) for limit in me.CONDITION_LIMITS[name])
+        # The ends start at the condition's range; a change of unit rescales what they hold.
+        for end, value in zip(("low", "high"), me.SWEEP_RANGES[name]):
+            st.session_state.setdefault(f"sweep_{name}_{end}", _shown(name, value, unit))
         with st.container(horizontal=True):
-            low = st.number_input("From", low_limit, high_limit, start, step, format=format,
-                                  key=f"sweep_{name}_low", width=INPUT_WIDTH)
-            high = st.number_input("To", low_limit, high_limit, end, step, format=format,
-                                   key=f"sweep_{name}_high", width=INPUT_WIDTH)
+            low = st.number_input("From", low_limit, high_limit, step=_shown(name, step, unit),
+                                  format=format, key=f"sweep_{name}_low", width=INPUT_WIDTH)
+            high = st.number_input("To", low_limit, high_limit, step=_shown(name, step, unit),
+                                   format=format, key=f"sweep_{name}_high", width=INPUT_WIDTH)
             points = st.number_input("Points", 2, me.MOST_POINTS, 7, key="sweep_points",
                                      width=INPUT_WIDTH)
-        values = me.sweep_values(low, high, int(points))
+        concentration = name in me.CONCENTRATIONS
+        shown_values = me.sweep_values(low, high, int(points))
+        values = ([me.from_unit(value, unit) for value in shown_values] if concentration
+                  else shown_values)
         names = tuple(me.reaction_species(options))
         key = (me.python_script(options, run, constants), name, tuple(values))
         if st.button("Run the sweep", key="run_sweep", icon=":material/play_arrow:",
@@ -502,21 +569,22 @@ def sweep(options: me.Options, run: me.Conditions, constants: me.Constants) -> N
                        + ": the chart leaves them out.", icon=":material/warning:")
         if not swept["rows"]:
             return
-        column = label.format(substance)
-        long = pd.DataFrame([(value, species, c) for value, found in swept["rows"]
+        column = _labelled(name, substance, unit)
+        rows = me.shown_sweep(swept["rows"], unit, concentration)
+        long = pd.DataFrame([(value, species, c) for value, found in rows
                              for species, c in found.items()],
                             columns=["x", "species", "c"])
         log = st.toggle("Logarithmic concentration axis", key="sweep_log")
-        csv = me.sweep_csv(column, swept["rows"])
+        csv = me.sweep_csv(column, rows, unit)
         described(
             alt.Chart(long, title="At the end of each run").mark_line(point=True).encode(
                 x=alt.X("x:Q", title=column, scale=alt.Scale(zero=False)),
-                y=alt.Y("c:Q", title="c / (mol/m³)",
+                y=alt.Y("c:Q", title=f"c / ({unit})",
                         scale=alt.Scale(type="log" if log else "linear")),
                 color=alt.Color("species:N", title=None),
                 tooltip=["species", alt.Tooltip("x:Q", title=column, format=".4g"),
                          alt.Tooltip("c:Q", format=".4g")]),
-            me.sweep_summary(column, swept["rows"]), pd.read_csv(io.StringIO(csv)))
+            me.sweep_summary(column, rows, unit), pd.read_csv(io.StringIO(csv)))
         st.download_button("The sweep as CSV", csv,
                            file_name="reaction_model_sweep.csv", mime="text/csv",
                            icon=":material/download:", key="download_sweep")
@@ -529,8 +597,12 @@ def _dismiss() -> None:
 options = setup()
 conditions = run_conditions(options)
 constants = run_constants(options)
+unit = current_unit()
+# The script a run runs, the same in every unit; the one shown and downloaded notes the
+# unit the page shows, unless it is the package's own.
 script = me.python_script(options, conditions, constants)
-label = me.run_label(options, conditions, constants) if conditions is not None else None
+shown_script = me.python_script(options, conditions, constants, unit)
+label = me.run_label(options, conditions, constants, unit) if conditions is not None else None
 st.session_state["report_context"] = {
     "page": "Model equations", "setup": page_link(options),
     "changed": None if label in (None, "The example") else label,
@@ -561,10 +633,10 @@ with st.container(horizontal=True, vertical_alignment="center"):
     st.download_button("Equations as LaTeX", me.latex_document(options),
                        file_name="reaction_model.tex", mime="application/x-tex",
                        icon=":material/download:", key="download_tex")
-    st.download_button("The script", script, file_name="reaction_model.py",
+    st.download_button("The script", shown_script, file_name="reaction_model.py",
                        mime="text/x-python", icon=":material/download:", key="download_py")
     st.download_button("The notebook", me.notebook(options, conditions, page_link(options) or None,
-                                                   constants),
+                                                   constants, unit),
                        file_name="reaction_model.ipynb", mime="application/x-ipynb+json",
                        icon=":material/download:", key="download_ipynb",
                        help="The script as a Jupyter notebook, a cell to each step, with a "
@@ -619,10 +691,11 @@ with symbols_tab:
     st.markdown(me.symbol_table(options, link=reference_link))
 
 with python_tab:
+    unit_choice()
     constant_inputs(options, constants)
     if conditions is not None:
         condition_inputs(options, conditions)
-    st.code(script, language="python")
+    st.code(shown_script, language="python")
     if options.column:
         st.markdown("The group `to_simulator_reaction` writes, which the solver reads:")
         st.json(solver_group(script))

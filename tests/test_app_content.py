@@ -726,3 +726,41 @@ def test_the_latex_numbers_each_equation_as_the_page_does():
         assert document.count(r"\begin{equation}") == total
         assert re.findall(r"\\label\{eq:(\d+)\}", document) == [str(n) for n in range(1, total + 1)]
         assert "& Used in" in document
+
+
+# ── the unit concentrations show in ──────────────────────────────────────────
+
+def test_a_concentration_converts_to_each_unit_and_back_exactly():
+    assert me.in_unit(100.0, "mol/L") == 0.1 and me.from_unit(0.1, "mol/L") == 100.0
+    assert me.in_unit(100.0, "mmol/L") == 100.0
+    for unit in me.UNITS:
+        for value in (0.001, 0.37, 100.0, 1999.9):
+            assert me.from_unit(me.in_unit(value, unit), unit) == value, (unit, value)
+
+
+def test_tables_csvs_and_summaries_follow_the_unit():
+    import csv
+    found = me.Series(np.array([0.0, 10.0]), {"HAc": np.array([100.0, 98.3])}, None)
+    assert me.run_summary(found, "mol/L") == "HAc falls from 0.1 to 0.0983 mol/L, over 10 s."
+    rows = list(csv.reader(me.results_csv({"This run": found}, "mol/L").splitlines()))
+    assert rows[0] == ["t / s", "HAc / (mol/L)"] and float(rows[1][1]) == pytest.approx(0.1)
+    swept = [(50.0, {"P": 9.0}), (100.0, {"P": 4.0})]
+    shown = me.shown_sweep(swept, "mol/L", concentration=True)
+    assert shown == [(0.05, {"P": 0.009}), (0.1, {"P": 0.004})]
+    assert me.shown_sweep(swept, "mol/L", concentration=False)[0][0] == 50.0
+    assert me.sweep_csv("Substrate / (mol/L)", shown, "mol/L").splitlines()[0] == \
+        "Substrate / (mol/L),P / (mol/L)"
+    assert "ends highest, 0.009 mol/L, at 0.05 mol/L" in me.sweep_summary(
+        "Substrate / (mol/L)", shown, "mol/L")
+
+
+def test_the_script_stays_in_mol_per_cubic_metre_and_says_so():
+    options = me.Options()
+    plain = me.python_script(options)
+    noted = me.python_script(options, unit="mol/L")
+    assert "showed concentrations in mol/L" in noted and "showed concentrations" not in plain
+    # Only the docstring changes: the code is the same.
+    assert noted.split('"""', 2)[2] == plain.split('"""', 2)[2]
+    assert "showed concentrations in mol/L" in me.notebook(options, unit="mol/L")
+    run = replace(me.conditions(options), salt=500.0)
+    assert me.run_label(options, run, unit="mol/L") == "NaCl 0.5 mol/L"
