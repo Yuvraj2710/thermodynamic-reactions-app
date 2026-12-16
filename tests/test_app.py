@@ -15,6 +15,7 @@ import pytest
 pytest.importorskip("streamlit")
 pytest.importorskip("pdoc")
 
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.element_tree import Block
 
@@ -530,6 +531,72 @@ def test_the_summary_of_kept_runs_names_each_run():
     assert set(table["run"]) == {"This run", "The example"}
 
 
+def constant(at, name, value):
+    return at.number_input(key=f"constant_acid_{name}").set_value(value).run()
+
+
+def test_the_constants_of_the_reaction_set_the_script_and_the_laws():
+    at = start()
+    assert [box.key for box in at.number_input if box.key.startswith("constant_")] == [
+        "constant_acid_pKa", "constant_acid_dH", "constant_acid_kf", "constant_acid_Ea"]
+    assert at.button(key="restore_constants").disabled
+    constant(at, "pKa", 5.2)
+    assert not at.exception
+    assert "10**-5.2" in script(at)
+    summary = described(at)["Equilibrium constant by temperature"][0]
+    # pKa 5.2 puts K at 6.31e-06 at 25 °C, so from 5 to 65 °C it runs just either side.
+    assert "falls from 6.39e-06 to 6.19e-06" in summary
+    assert not at.button(key="restore_constants").disabled
+    at.button(key="restore_constants").click().run()
+    assert script(at) == me.python_script(me.Options()).rstrip("\n")
+
+
+def test_a_changed_constant_stays_through_a_change_of_details_and_names_the_run():
+    at = start()
+    constant(at, "Ea", 60.0)
+    choose(at, "equilibrium_constant", "vant_hoff_cp")
+    assert at.number_input(key="constant_acid_Ea").value == 60.0
+    assert "Ea=60000.0" in script(at)
+    at.button(key="run_script").click().run()
+    keep(at)
+    assert dashed_runs(run_charts(at)["Concentrations"]) == ["Van't Hoff with heat capacity, Ea 60 kJ/mol"]
+
+
+def test_a_run_that_fails_says_so(monkeypatch):
+    def fail(script, main=True):
+        raise RuntimeError("no convergence")
+    st.cache_data.clear()
+    monkeypatch.setattr(me, "run_script", fail)
+    at = start()
+    at.button(key="run_script").click().run()
+    assert not at.exception
+    assert any("The run failed: RuntimeError: no convergence" in error.value for error in at.error)
+    assert not run_charts(at)
+    at.button(key="run_sweep").click().run()
+    assert not at.exception
+    assert any("7 of 7 runs failed" in warning.value for warning in at.warning)
+    st.cache_data.clear()
+
+
+def test_a_sweep_leaves_out_the_points_that_fail(monkeypatch):
+    real = me.run_script
+
+    def fail_at_150(script, main=True):
+        if '"HAc": 150.0' in script:
+            raise RuntimeError("no convergence")
+        return real(script, main)
+    st.cache_data.clear()
+    monkeypatch.setattr(me, "run_script", fail_at_150)
+    at = start()
+    at.number_input(key="sweep_concentration_low").set_value(50.0).run()
+    at.number_input(key="sweep_concentration_high").set_value(200.0).run()
+    at.number_input(key="sweep_points").set_value(4).run()
+    at.button(key="run_sweep").click().run()
+    assert any("1 of 4 runs failed, at 150" in warning.value for warning in at.warning)
+    assert [x for x, _ in sweep_points(at)["HAc"]] == [50.0, 100.0, 200.0]
+    st.cache_data.clear()
+
+
 def test_the_script_follows_the_conditions_of_the_run():
     at = start()
     at.number_input(key="run_acid_concentration").set_value(50.0).run()
@@ -547,7 +614,10 @@ def test_the_script_follows_the_conditions_of_the_run():
 
 def test_a_column_has_no_conditions_to_change():
     at = choose(start(), "setting", "liquid")
-    assert not at.number_input
+    # Only the constants of its reaction, which the group it writes takes.
+    assert [box.key for box in at.number_input] == [
+        f"constant_acid_{name}" for name in me.shown_constants(me.Options(setting="liquid"),
+                                                               me.constants(me.Options()))]
 
 
 def test_running_a_batch_script_shows_what_it_prints():
@@ -569,7 +639,7 @@ def test_running_a_script_shows_the_warnings_of_the_package():
 
 def test_a_column_setting_shows_the_group_its_script_writes():
     at = choose(start(), "setting", "cross_phase")
-    assert not at.main.button
+    assert [button.key for button in at.main.button] == ["restore_constants"]
     namespace, _, _ = me.run_script(me.python_script(me.normalise(me.Options(setting="cross_phase"))),
                                     main=False)
     assert json.loads(at.json[0].value) == namespace["group"]

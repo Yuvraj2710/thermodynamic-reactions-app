@@ -1214,8 +1214,152 @@ def _num(value: float, digits: int = 6) -> str:
     return text if any(c in text for c in ".en") else text + ".0"
 
 
-def _example(o: Options) -> _Example:
+@dataclass(frozen=True)
+class Constants:
+    """The constants of the reaction a script builds, which the page lets a visitor change.
+
+    K, dH, dCp, kf and Ea are those of a reversible reaction at T_REF, in the units of
+    _Example; Vmax, Km, n, pKa1 and pKa2 those of an enzyme, with dH its enthalpy."""
+
+    K: float
+    dH: float      # J/mol
+    dCp: float     # J/(mol K)
+    kf: float      # mol/(m³ s), of the activity form
+    Ea: float      # J/mol
+    Vmax: float = 0.5   # mol/(m³ s)
+    Km: float = 2.0     # mol/m³
+    n: float = 2.0
+    pKa1: float = 5.5
+    pKa2: float = 8.5
+
+
+#: The enthalpy of the enzyme's reaction, in a batch with an energy balance.
+ENZYME_ENTHALPY = -20e3
+
+
+def _base_example(o: Options) -> _Example:
     return {"bound": SITES, "cross_phase": EXCHANGE}.get(o.setting, ACID)
+
+
+def constants(options: Options) -> Constants:
+    """The constants a setup's script uses, unless the visitor changes them."""
+    o = normalise(options)
+    if o.reaction == "enzymatic":
+        return Constants(K=1.0, dH=ENZYME_ENTHALPY, dCp=0.0, kf=0.0, Ea=0.0)
+    ex = _base_example(o)
+    return Constants(ex.K, ex.dH, ex.dCp, ex.kf, ex.Ea)
+
+
+@dataclass(frozen=True)
+class ConstantInput:
+    """How the page offers a constant: its label, its range and step in the unit shown,
+    and how a run's label names a changed value."""
+
+    label: str
+    low: float
+    high: float
+    step: float
+    format: str
+    text: str
+
+
+#: The inputs for the constants, by name. An acid's K shows as its pKa, and the
+#: enthalpies and activation energy in kJ/mol.
+CONSTANT_INPUTS = {
+    "pKa": ConstantInput("pKa at 25 °C", 0.0, 14.0, 0.1, "%.3f", "pKa {:g}"),
+    "K": ConstantInput("K at 25 °C", 1e-6, 1e6, 0.5, "%g", "K {:g}"),
+    "dH": ConstantInput("ΔH / (kJ/mol)", -200.0, 200.0, 1.0, "%g", "ΔH {:g} kJ/mol"),
+    "dCp": ConstantInput("ΔCp / (J/(mol K))", -1000.0, 1000.0, 10.0, "%g", "ΔCp {:g} J/(mol K)"),
+    "kf": ConstantInput("k_f at 25 °C / (mol/(m³ s))", 1e-6, 1e6, 5.0, "%g",
+                        "k_f {:g} mol/(m³ s)"),
+    "Ea": ConstantInput("Ea / (kJ/mol)", 0.0, 200.0, 5.0, "%g", "Ea {:g} kJ/mol"),
+    "Vmax": ConstantInput("Vmax / (mol/(m³ s))", 1e-4, 100.0, 0.1, "%g", "Vmax {:g} mol/(m³ s)"),
+    "Km": ConstantInput("Km / (mol/m³)", 1e-3, 1000.0, 0.5, "%g", "Km {:g} mol/m³"),
+    "n": ConstantInput("Hill coefficient n", 0.5, 4.0, 0.5, "%g", "n {:g}"),
+    "pKa1": ConstantInput("Lower pKa of the enzyme", 2.0, 12.0, 0.5, "%g", "pKa1 {:g}"),
+    "pKa2": ConstantInput("Upper pKa of the enzyme", 2.0, 12.0, 0.5, "%g", "pKa2 {:g}"),
+}
+#: The field of Constants each input sets, and the factor from the field to the input.
+_CONSTANT_FIELDS = {"pKa": ("K", None), "K": ("K", 1.0), "dH": ("dH", 1e-3), "dCp": ("dCp", 1.0),
+                    "kf": ("kf", 1.0), "Ea": ("Ea", 1e-3), "Vmax": ("Vmax", 1.0),
+                    "Km": ("Km", 1.0), "n": ("n", 1.0), "pKa1": ("pKa1", 1.0),
+                    "pKa2": ("pKa2", 1.0)}
+
+
+def _input_names(o: Options) -> list[str]:
+    """The inputs of the constants a setup's script uses: changing any of them changes
+    the script, and changing any other does not."""
+    default = constants(o)
+    script = python_script(o, constants=default)
+    found = []
+    for name, (field, _) in _CONSTANT_FIELDS.items():
+        if (name == "pKa") != (_base_example(o) is ACID) and field == "K":
+            continue
+        value = getattr(default, field)
+        changed = replace(default, **{field: value * 1.37 + 0.11})
+        if python_script(o, constants=changed) != script:
+            found.append(name)
+    return found
+
+
+def shown_constants(options: Options, c: Constants) -> dict[str, float]:
+    """The values of the inputs a setup offers for its constants, in the units shown."""
+    o = normalise(options)
+    shown = {}
+    for name in _input_names(o):
+        field, factor = _CONSTANT_FIELDS[name]
+        value = getattr(c, field)
+        shown[name] = float(f"{-math.log10(value) if factor is None else value * factor:.10g}")
+    return shown
+
+
+def from_shown(options: Options, shown: dict[str, float]) -> Constants:
+    """The constants the inputs give, in the units of Constants; what they do not set
+    keeps the value of constants()."""
+    o = normalise(options)
+    example = constants(o)
+    example_shown = shown_constants(o, example)
+    values = {}
+    for name, value in shown.items():
+        if value == example_shown.get(name):
+            continue   # the input rounds what it shows: one left alone keeps the exact value
+        field, factor = _CONSTANT_FIELDS[name]
+        values[field] = 10.0 ** -value if factor is None else value / factor
+    return replace(example, **values)
+
+
+def constant_kind(options: Options) -> str:
+    """The reaction whose constants a setup offers: setups of one share them."""
+    o = normalise(options)
+    if o.reaction == "enzymatic":
+        return "enzyme"
+    return {SITES.equation: "sites", EXCHANGE.equation: "exchange"}.get(
+        _base_example(o).equation, "acid")
+
+
+#: constants(), for the functions whose argument of that name hides it.
+_example_constants = constants
+
+
+def _pKa_text(ex: _Example) -> str:
+    """The pKa of an acid's example, as the script writes it."""
+    return ex.K_code.removeprefix("10**-")
+
+
+def _example(o: Options, c: Optional[Constants] = None) -> _Example:
+    """The reaction of a setup's script, with the constants c."""
+    base = _base_example(o)
+    if c is None or (c.K, c.dH, c.dCp, c.kf, c.Ea) == (base.K, base.dH, base.dCp, base.kf, base.Ea):
+        return base
+    if base is ACID:
+        code = f"10**-{_num(-math.log10(c.K))}"
+    else:
+        code = _num(c.K)
+    return _Example(base.equation, c.K, code, c.dH, c.dCp, c.kf, c.Ea)
+
+
+def _is_acid(ex: _Example) -> bool:
+    return ex.equation == ACID.equation
 
 
 def _polynomial(values) -> list[str]:
@@ -1227,12 +1371,12 @@ def _equilibrium_constant_code(o: Options, ex: _Example) -> list[str]:
     form = o.equilibrium_constant
     if form == "fixed":
         line = f"K = rx.EquilibriumConstant({ex.K_code})"
-        return [line + ("  # or rx.pKa(4.756)" if ex is ACID else "")]
+        return [line + (f"  # or rx.pKa({_pKa_text(ex)})" if _is_acid(ex) else "")]
     if form in ("vant_hoff", "vant_hoff_cp"):
         lines = [f"dH = {_num(ex.dH)}  # J/mol, reaction enthalpy at T_REF",
                  f"dS = dH / T_REF + R * math.log({ex.K_code})  # J/(mol K), so that K(T_REF) = {ex.K_code}"]
         if form == "vant_hoff":
-            same = ["# rx.pKa(4.756, dH=dH) builds the same"] if ex is ACID else []
+            same = [f"# rx.pKa({_pKa_text(ex)}, dH=dH) builds the same"] if _is_acid(ex) else []
             return lines + same + ["K = rx.EquilibriumConstantVantHoff(dH=dH, dS=dS, T_ref=T_REF)"]
         return lines + [f"dCp = {_num(ex.dCp)}  # J/(mol K), reaction heat capacity",
                         "K = rx.EquilibriumConstantVantHoffCp(dH=dH, dS=dS, dCp=dCp, T_ref=T_REF)"]
@@ -1295,14 +1439,18 @@ def _water_code(o: Options) -> list[str]:
     return ["water = common.water"]
 
 
-def _reaction_code(o: Options, ex: _Example) -> list[str]:
+def _reaction_code(o: Options, ex: _Example, c: Optional[Constants] = None) -> list[str]:
     if o.reaction == "enzymatic":
-        law = ('rx.MichaelisMenten(Vmax=0.5, Km=2.0, substrate="S")' if o.rate_law == "michaelis_menten"
-               else 'rx.HillRate(Vmax=0.5, Km=2.0, n=2.0, substrate="S")')
+        c = c or constants(o)
+        vmax = f"Vmax={_num(c.Vmax)}, Km={_num(c.Km)}"
+        law = (f'rx.MichaelisMenten({vmax}, substrate="S")' if o.rate_law == "michaelis_menten"
+               else f'rx.HillRate({vmax}, n={_num(c.n)}, substrate="S")')
         lines = [f"rate = {law}  # Vmax in mol/(m³ s), Km in mol/m³"]
         if o.ph_dependent:
-            lines.append("rate = rx.ModulatedRate(rate, rx.BellModulator(pKa1=5.5, pKa2=8.5))")
-        enthalpy = ", enthalpy=-20e3" if o.setting == "energy_balance" else ""
+            lines.append(f"rate = rx.ModulatedRate(rate, rx.BellModulator(pKa1={_num(c.pKa1)}, "
+                         f"pKa2={_num(c.pKa2)}))")
+        dH = "-20e3" if c.dH == ENZYME_ENTHALPY else _num(c.dH)
+        enthalpy = f", enthalpy={dH}" if o.setting == "energy_balance" else ""
         return lines + [f'reaction = rx.EnzymaticReaction("S -> P", rate{enthalpy})'
                         + ("  # J/mol" if enthalpy else "")]
     if o.reaction == "mass_action":
@@ -1462,17 +1610,19 @@ def _main_code(o: Options, run: Conditions) -> list[str]:
     return lines
 
 
-def python_script(options: Options, run: Optional[Conditions] = None) -> str:
+def python_script(options: Options, run: Optional[Conditions] = None,
+                  constants: Optional[Constants] = None) -> str:
     """A script that builds the model of a setup and runs it, or writes its solver input.
 
-    A batch script runs at the conditions `run`, by default those of conditions()."""
+    A batch script runs at the conditions `run`, by default those of conditions(), and
+    its reaction has the constants given, by default those of constants()."""
     o = normalise(options)
     run = run or conditions(o)
-    ex = _example(o)
+    ex = _example(o, constants)
     body = ["R = 8.314462618  # J/(mol K)", "T_REF = 298.15  # K", ""]
     if o.setting not in ("bound", "cross_phase", "liquid"):
         body += _water_code(o) + [""]
-    body += _reaction_code(o, ex) + [""]
+    body += _reaction_code(o, ex, constants) + [""]
     if o.uses_activities and o.setting != "bound":
         body += _activity_code(o) + [""]
     body += _model_code(o) + [""]
@@ -1591,8 +1741,8 @@ def _temperature_rows(curve: Callable[[float], float]) -> list[tuple[float, floa
     return [(round(float(T) - 273.15, 6), float(curve(float(T)))) for T in LAW_TEMPERATURES]
 
 
-def _equilibrium_constant_law(o: Options) -> Law:
-    ex = _example(o)
+def _equilibrium_constant_law(o: Options, c: Optional[Constants] = None) -> Law:
+    ex = _example(o, c)
     rows = []
     for form, label in EQUILIBRIUM_CONSTANTS.items():
         K = _built(_equilibrium_constant_code(replace(o, equilibrium_constant=form), ex), "K")
@@ -1600,18 +1750,19 @@ def _equilibrium_constant_law(o: Options) -> Law:
     return Law(_equilibrium_constant(o).title, "Equilibrium constant by temperature",
                "Temperature / °C", "Equilibrium constant K",
                tuple(rows), EQUILIBRIUM_CONSTANTS[o.equilibrium_constant], True,
-               f"K of `{ex.equation}` from 5 to 65 °C. The forms meet at 25 °C, where the "
-               "example gives K (the polynomial to within its fit); a table holds its end values outside its range "
+               f"K of `{ex.equation}` from 5 to 65 °C. The forms meet at 25 °C, at the K of the "
+               "reaction (the polynomial to within its fit); a table holds its end values outside "
+               "its range "
                f"({TABLE_TEMPERATURES[0] - 273.15:g} to {TABLE_TEMPERATURES[-1] - 273.15:g} °C).")
 
 
-def _rate_constant_law(o: Options) -> Law:
-    ex = _example(o)
+def _rate_constant_law(o: Options, c: Optional[Constants] = None) -> Law:
+    ex = _example(o, c)
     mass_action = o.reaction == "mass_action"
     unit = "1/s" if mass_action else "mol/(m³ s)"
     rows = []
     for form, label in RATE_CONSTANTS.items():
-        kf = _built(_reaction_code(replace(o, rate_constant=form), ex), "kf")
+        kf = _built(_reaction_code(replace(o, rate_constant=form), ex, c), "kf")
         rows += [(T, label, value) for T, value in _temperature_rows(kf.kf)]
     other = " The reverse constant k_r takes the same form." if mass_action else ""
     return Law(_rate_constant(o).title, "Rate constant by temperature",
@@ -1651,18 +1802,20 @@ def _activity_law(o: Options, charge: int) -> Law:
                ACTIVITY_LIMITS.get(o.activity_model))
 
 
-def laws(options: Options, charge: int = 1) -> dict[str, Law]:
+def laws(options: Options, charge: int = 1,
+         constants: Optional[Constants] = None) -> dict[str, Law]:
     """Charts of the constitutive laws a setup uses, by the title of their section.
 
-    The activity coefficients are drawn for an ion of the given charge."""
+    The activity coefficients are drawn for an ion of the given charge, and the constants
+    of the reaction are those given, by default those of constants()."""
     o = normalise(options)
     found = []
     if o.activity_model != "ideal":
         found.append(_activity_law(o, charge))
     if o.has_equilibrium_constant:
-        found.append(_equilibrium_constant_law(o))
+        found.append(_equilibrium_constant_law(o, constants))
     if o.has_rate_constant:
-        found.append(_rate_constant_law(o))
+        found.append(_rate_constant_law(o, constants))
     return {law.section: law for law in found}
 
 
@@ -1686,9 +1839,11 @@ def _condition_text(name: str, value: float) -> str:
     }[name]
 
 
-def run_label(options: Options, run: Conditions) -> str:
+def run_label(options: Options, run: Conditions,
+              constants: Optional[Constants] = None) -> str:
     """A short name for a batch run, by what sets it apart from the default setup and
-    the example's conditions: the run of the default setup as it opens is "The example"."""
+    the example's conditions and constants: the run of the default setup as it opens is
+    "The example"."""
     o, defaults = normalise(options), Options()
     parts = []
     for name in OPTION_NAMES:
@@ -1704,6 +1859,10 @@ def run_label(options: Options, run: Conditions) -> str:
         value = getattr(run, field.name)
         if value != getattr(example, field.name):
             parts.append(_condition_text(field.name, value))
+    if constants is not None:
+        shown, example_shown = shown_constants(o, constants), shown_constants(o, _example_constants(o))
+        parts += [CONSTANT_INPUTS[name].text.format(value) for name, value in shown.items()
+                  if value != example_shown[name]]
     return ", ".join(parts) if parts else "The example"
 
 
@@ -1771,10 +1930,11 @@ def final_concentrations(namespace: dict, names: list[str]) -> dict[str, float]:
     return {name: float(c[name]) for name in names}
 
 
-def sweep_scripts(options: Options, run: Conditions, name: str,
-                  values: list[float]) -> list[tuple[float, str]]:
+def sweep_scripts(options: Options, run: Conditions, name: str, values: list[float],
+                  constants: Optional[Constants] = None) -> list[tuple[float, str]]:
     """The script of each point of a sweep: the run with condition `name` at each value."""
-    return [(value, python_script(options, replace(run, **{name: value}))) for value in values]
+    return [(value, python_script(options, replace(run, **{name: value}), constants))
+            for value in values]
 
 
 def sweep_csv(column: str, rows: list[tuple[float, dict[str, float]]]) -> str:
@@ -1818,12 +1978,12 @@ def _plot_code(options: Options) -> str:
 
 
 def notebook(options: Options, run: Optional[Conditions] = None,
-             link: Optional[str] = None) -> str:
+             link: Optional[str] = None, constants: Optional[Constants] = None) -> str:
     """The script of a setup as a Jupyter notebook: its description, the imports, the
     model a block to a cell, the run, and for a simulation a plot of the results.
 
     link, the address of the page at this setup, goes in the first cell."""
-    script = python_script(options, run)
+    script = python_script(options, run, constants)
     end = script.index('"""\n', 3)
     description = script[3:end].strip()
     head, main = script[end + 4:].split('\nif __name__ == "__main__":\n')

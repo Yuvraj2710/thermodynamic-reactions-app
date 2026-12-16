@@ -144,12 +144,21 @@ def solver_group(script: str) -> dict:
     return namespace["group"]
 
 
+def failure(error: Exception) -> str:
+    """What went wrong in a run, in a line: constants a visitor sets can make one the
+    solver cannot finish."""
+    return f"{type(error).__name__}: {error}"
+
+
 @st.cache_data(show_spinner="Running the script…")
-def run(script: str) -> tuple[str, list[str], "me.Series | None"]:
-    """What a batch script prints, the warnings the package gives on the way, and the
-    series of its run."""
-    namespace, printed, messages = me.run_script(script)
-    return printed, messages, me.series(namespace)
+def run(script: str) -> tuple[str, list[str], "me.Series | None", "str | None"]:
+    """What a batch script prints, the warnings the package gives on the way, the
+    series of its run, and what went wrong if it failed."""
+    try:
+        namespace, printed, messages = me.run_script(script)
+    except Exception as error:   # the visitor sees it, rather than a traceback
+        return "", [], None, failure(error)
+    return printed, messages, me.series(namespace), None
 
 
 #: The conditions of a batch run the page lets a visitor change: label, format and step.
@@ -189,6 +198,48 @@ def _restore(options: me.Options) -> None:
         st.session_state[key] = getattr(default, name)
 
 
+def _constant_keys(options: me.Options) -> dict[str, str]:
+    """The session keys of the constants a setup offers: the setups of one reaction
+    share theirs, so a constant changed stays as the visitor changes the details."""
+    kind = me.constant_kind(options)
+    return {name: f"constant_{kind}_{name}"
+            for name in me.shown_constants(options, me.constants(options))}
+
+
+def run_constants(options: me.Options) -> me.Constants:
+    """The constants the visitor has set for the reaction."""
+    shown = me.shown_constants(options, me.constants(options))
+    keys = _constant_keys(options)
+    for name, key in keys.items():
+        st.session_state.setdefault(key, shown[name])
+    return me.from_shown(options, {name: st.session_state[key] for name, key in keys.items()})
+
+
+def _restore_constants(options: me.Options) -> None:
+    shown = me.shown_constants(options, me.constants(options))
+    for name, key in _constant_keys(options).items():
+        st.session_state[key] = shown[name]
+
+
+def constant_inputs(options: me.Options, constants: me.Constants) -> None:
+    """Inputs for the constants of the reaction, which the script, the law charts and
+    the runs then follow."""
+    example = me.constants(options)
+    with st.expander("Constants of the reaction", icon=":material/science:",
+                     expanded=constants != example):
+        st.caption("The example's constants, to change for a reaction of your own. The "
+                   "script, its downloads, the charts of the laws and the runs follow them.")
+        with st.container(horizontal=True):
+            for name, key in _constant_keys(options).items():
+                field = me.CONSTANT_INPUTS[name]
+                st.number_input(field.label, min_value=field.low, max_value=field.high,
+                                step=field.step, format=field.format, key=key,
+                                width=INPUT_WIDTH)
+        st.button("Back to the example's constants", icon=":material/undo:",
+                  key="restore_constants", on_click=_restore_constants, args=(options,),
+                  disabled=constants == example)
+
+
 def condition_inputs(options: me.Options, run: me.Conditions) -> None:
     """Inputs for the conditions of the batch run, which the script then runs at."""
     with st.expander("Conditions of the run", icon=":material/tune:",
@@ -212,9 +263,9 @@ def reference_link(name: str) -> "str | None":
 
 
 @st.cache_data(show_spinner=False)
-def laws(options: me.Options, charge: int) -> dict:
+def laws(options: me.Options, charge: int, constants: me.Constants) -> dict:
     """The charts of the laws of a setup, which take the package a moment to draw."""
-    return me.laws(options, charge)
+    return me.laws(options, charge, constants)
 
 
 #: The charges the activity coefficients can be drawn for.
@@ -364,7 +415,11 @@ def show_run(script: "str | None", label: str) -> None:
     runs = {}
     printed, found = None, None
     if script is not None:
-        printed, messages, found = run(script)
+        printed, messages, found, error = run(script)
+        if error is not None:
+            st.error(f"The run failed: {error}. Try other constants or conditions.",
+                     icon=":material/error:")
+            printed = None
         for message in messages:
             st.warning(message, icon=":material/warning:")
         if found is not None and found.concentrations:
@@ -388,17 +443,21 @@ def show_run(script: "str | None", label: str) -> None:
 
 
 @st.cache_data(show_spinner=False)
-def finals(script: str, names: tuple[str, ...]) -> dict:
-    """The concentrations of the named species at the end of a batch script's run."""
-    namespace, _, _ = me.run_script(script)
+def finals(script: str, names: tuple[str, ...]) -> "dict | None":
+    """The concentrations of the named species at the end of a batch script's run, or
+    None if the run failed."""
+    try:
+        namespace, _, _ = me.run_script(script)
+    except Exception:
+        return None
     return me.final_concentrations(namespace, list(names))
 
 
-def _swept(key: tuple, rows: list) -> None:
-    st.session_state["swept"] = {"key": key, "rows": rows}
+def _swept(key: tuple, rows: list, failed: list) -> None:
+    st.session_state["swept"] = {"key": key, "rows": rows, "failed": failed}
 
 
-def sweep(options: me.Options, run: me.Conditions) -> None:
+def sweep(options: me.Options, run: me.Conditions, constants: me.Constants) -> None:
     """Run the batch at each value of a condition over a range, and plot where it ends."""
     with st.expander("Sweep a condition", icon=":material/linear_scale:"):
         st.caption("Run the script once for each value of one condition, the others as "
@@ -418,20 +477,30 @@ def sweep(options: me.Options, run: me.Conditions) -> None:
                                      width=INPUT_WIDTH)
         values = me.sweep_values(low, high, int(points))
         names = tuple(me.reaction_species(options))
-        key = (me.python_script(options, run), name, tuple(values))
+        key = (me.python_script(options, run, constants), name, tuple(values))
         if st.button("Run the sweep", key="run_sweep", icon=":material/play_arrow:",
                      disabled=not low < high,
                      help=None if low < high else "Make the range run from low to high."):
             bar = st.progress(0.0, text="Running the sweep…")
-            rows = []
-            scripts = me.sweep_scripts(options, run, name, values)
+            rows, failed = [], []
+            scripts = me.sweep_scripts(options, run, name, values, constants)
             for done, (value, script) in enumerate(scripts, 1):
-                rows.append((value, finals(script, names)))
+                found = finals(script, names)
+                if found is None:
+                    failed.append(value)
+                else:
+                    rows.append((value, found))
                 bar.progress(done / len(scripts), text=f"Run {done} of {len(scripts)}")
             bar.empty()
-            _swept(key, rows)
+            _swept(key, rows, failed)
         swept = st.session_state.get("swept")
         if swept is None or swept["key"] != key:
+            return
+        if swept["failed"]:
+            st.warning(f"{len(swept['failed'])} of {len(values)} runs failed, at "
+                       + ", ".join(f"{value:g}" for value in swept["failed"])
+                       + ": the chart leaves them out.", icon=":material/warning:")
+        if not swept["rows"]:
             return
         column = label.format(substance)
         long = pd.DataFrame([(value, species, c) for value, found in swept["rows"]
@@ -459,7 +528,8 @@ def _dismiss() -> None:
 
 options = setup()
 conditions = run_conditions(options)
-script = me.python_script(options, conditions)
+constants = run_constants(options)
+script = me.python_script(options, conditions, constants)
 
 st.title("Model equations")
 st.caption("Pick a setup in the sidebar. The page sets out the equations the package solves "
@@ -488,7 +558,8 @@ with st.container(horizontal=True, vertical_alignment="center"):
                        icon=":material/download:", key="download_tex")
     st.download_button("The script", script, file_name="reaction_model.py",
                        mime="text/x-python", icon=":material/download:", key="download_py")
-    st.download_button("The notebook", me.notebook(options, conditions, page_link(options) or None),
+    st.download_button("The notebook", me.notebook(options, conditions, page_link(options) or None,
+                                                   constants),
                        file_name="reaction_model.ipynb", mime="application/x-ipynb+json",
                        icon=":material/download:", key="download_ipynb",
                        help="The script as a Jupyter notebook, a cell to each step, with a "
@@ -514,7 +585,7 @@ with equations_tab:
         st.markdown("\n".join(f"- {text}" for text in me.assumptions(options)))
 
     charge = st.session_state.get("law_charge") or 1
-    found_laws = laws(options, charge) if show_laws else {}
+    found_laws = laws(options, charge, constants) if show_laws else {}
     for section in me.sections(options):
         st.subheader(section.title)
         if describe and section.text:
@@ -543,6 +614,7 @@ with symbols_tab:
     st.markdown(me.symbol_table(options, link=reference_link))
 
 with python_tab:
+    constant_inputs(options, constants)
     if conditions is not None:
         condition_inputs(options, conditions)
     st.code(script, language="python")
@@ -553,5 +625,5 @@ with python_tab:
         st.button("Run it", key="run_script", icon=":material/play_arrow:", on_click=_ran,
                   args=(script,))
         show_run(script if st.session_state.get("ran") == script else None,
-                 me.run_label(options, conditions))
-        sweep(options, conditions)
+                 me.run_label(options, conditions, constants))
+        sweep(options, conditions, constants)
