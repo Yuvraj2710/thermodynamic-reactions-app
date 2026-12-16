@@ -41,9 +41,11 @@ def test_site_mounts_every_script_and_module(site):
     files = mounted((site / "index.html").read_text())["files"]
     scripts = {p.name: p for p in APP.glob("*.py") if p.name != "build_site.py"}
     modules = {f"reactions/{p.name}": p for p in (PACKAGE / "reactions").glob("*.py")}
-    assert set(files) == set(scripts) | set(modules)
+    assert set(files) == set(scripts) | set(modules) | {build_site.BUILD_INFO}
     assert build_site.ENTRYPOINT in files
     for name, file in files.items():
+        if name == build_site.BUILD_INFO:   # written by the build, not copied
+            continue
         path, version = file["url"].split("?v=")
         content = (scripts | modules)[name].read_bytes()
         assert (site / path).read_bytes() == content
@@ -135,3 +137,19 @@ def test_the_tab_has_an_icon_before_python_loads(site):
     href = re.search(r'<link rel="icon" href="([^"]+)" type="image/svg\+xml">', page)[1]
     icon = (site / href).read_text()
     assert icon.startswith("<svg") and build_site.theme_colours()["light"]["primaryColor"] in icon
+
+
+def test_the_site_holds_the_commit_it_was_built_from(site, monkeypatch):
+    files = mounted((site / "index.html").read_text())["files"]
+    assert build_site.BUILD_INFO in files
+    written = (site / build_site.FILES / build_site.BUILD_INFO).read_text()
+    assert f"COMMIT = {build_site.build_commit()!r}" in written
+    monkeypatch.setenv("GITHUB_SHA", "feedface")
+    assert build_site.build_commit() == "feedface"
+    monkeypatch.delenv("GITHUB_SHA")
+
+    def no_git(*args, **kwargs):
+        raise FileNotFoundError("git")
+    monkeypatch.setattr(build_site.subprocess, "run", no_git)
+    assert build_site.build_commit() == ""
+

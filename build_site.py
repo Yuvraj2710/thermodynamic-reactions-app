@@ -17,8 +17,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -173,6 +175,22 @@ def sources(package: Path) -> dict[str, Path]:
     return scripts | modules
 
 
+#: The module the site holds the commit it was built from in, which the app reads.
+BUILD_INFO = "build_info.py"
+
+
+def build_commit() -> str:
+    """The commit of the app the site is built from: GitHub's, in CI, else git's."""
+    if os.environ.get("GITHUB_SHA"):
+        return os.environ["GITHUB_SHA"]
+    try:
+        found = subprocess.run(["git", "rev-parse", "HEAD"], cwd=APP, capture_output=True,
+                               text=True, timeout=5, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return found.stdout.strip()
+
+
 def pages() -> list[str]:
     """The address of each page of the app but the first, as streamlit_app.py sets it."""
     return re.findall(r'url_path="([^"]+)"', (APP / ENTRYPOINT).read_text())
@@ -266,6 +284,9 @@ def build(output: Path, package: Path) -> dict[str, Path]:
         target = output / FILES / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
+    info = output / FILES / BUILD_INFO
+    info.write_text(f'"""Written by build_site.py."""\n\nCOMMIT = {build_commit()!r}\n')
+    files = files | {BUILD_INFO: info}
     html = page(files)
     (output / FAVICON).write_text(FAVICON_SVG.format(colour=theme_colours()["light"]["primaryColor"]))
     for name in ["index", *pages()]:

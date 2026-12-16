@@ -20,6 +20,8 @@ import streamlit as st
 
 import reactions
 
+import feedback
+
 REPOSITORY = "https://github.com/Yuvraj2710/thermodynamic-reactions"
 PYPI = "https://pypi.org/project/thermodynamic-reactions/"
 APP_REPOSITORY = "https://github.com/Yuvraj2710/thermodynamic-reactions-app"
@@ -46,5 +48,15 @@ page = st.navigation([
 page.run()
 
 st.sidebar.divider()
+# What the page on show knows of the visit, for a bug report: a page leaves its setup
+# in the session, and a report takes it only on that page.
+context = st.session_state.get("report_context", {})
+if context.get("page") != page.title:
+    context = {}
+st.sidebar.link_button(
+    "Report a bug", icon=":material/bug_report:", width="stretch",
+    url=feedback.bug_report_url(page.title, reactions.__version__, feedback.app_commit(),
+                                context.get("setup"), context.get("changed")),
+    help="Opens a bug report on GitHub, filled in with this page and its setup.")
 st.sidebar.caption(f"thermodynamic-reactions {reactions.__version__} · [Source]({REPOSITORY})"
                    f" · [PyPI]({PYPI}) · [App source]({APP_REPOSITORY})")
