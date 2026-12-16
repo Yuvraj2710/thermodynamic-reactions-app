@@ -67,6 +67,36 @@ def reference_page():
     return at.switch_page("reference_page.py").run()
 
 
+# ── the sidebar ───────────────────────────────────────────────────────────────
+
+def bug_report(at):
+    """What the sidebar's Report a bug button fills in, by line of the report."""
+    from urllib.parse import parse_qs, urlsplit
+    button = at.sidebar.get("link_button")[0]
+    assert button.proto.label == "Report a bug"
+    body = parse_qs(urlsplit(button.proto.url).query)["body"][0]
+    return body.splitlines()
+
+
+def test_every_page_has_a_button_to_report_a_bug():
+    at = start()
+    assert "- Page: Model equations" in bug_report(at)
+    at.switch_page("reference_page.py").run()
+    assert "- Page: API reference" in bug_report(at)
+    # The setup of the equations page stays behind: it is no part of this page.
+    assert not [line for line in bug_report(at) if line.startswith("- Setup")]
+    at.switch_page("getting_started_page.py").run()
+    assert "- Page: Getting started" in bug_report(at)
+
+
+def test_a_bug_report_names_what_the_visitor_changed():
+    at = start()
+    assert not [line for line in bug_report(at) if line.startswith("- Changed")]
+    at.number_input(key="run_acid_pH").set_value(5.0).run()
+    at.number_input(key="constant_acid_Ea").set_value(60.0).run()
+    assert "- Changed from the example: pH 5, Ea 60 kJ/mol" in bug_report(at)
+
+
 # ── the getting started page ─────────────────────────────────────────────────
 
 def getting_started():

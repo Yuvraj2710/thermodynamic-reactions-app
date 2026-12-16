@@ -16,3 +16,4 @@ thermodynamic-reactions/
 .coverage
 coverage.xml
 htmlcov/
+build_info.py

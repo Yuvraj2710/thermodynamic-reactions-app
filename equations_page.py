@@ -530,6 +530,11 @@ options = setup()
 conditions = run_conditions(options)
 constants = run_constants(options)
 script = me.python_script(options, conditions, constants)
+label = me.run_label(options, conditions, constants) if conditions is not None else None
+st.session_state["report_context"] = {
+    "page": "Model equations", "setup": page_link(options),
+    "changed": None if label in (None, "The example") else label,
+}
 
 st.title("Model equations")
 st.caption("Pick a setup in the sidebar. The page sets out the equations the package solves "
@@ -625,5 +630,5 @@ with python_tab:
         st.button("Run it", key="run_script", icon=":material/play_arrow:", on_click=_ran,
                   args=(script,))
         show_run(script if st.session_state.get("ran") == script else None,
-                 me.run_label(options, conditions, constants))
+                 label)
         sweep(options, conditions, constants)
