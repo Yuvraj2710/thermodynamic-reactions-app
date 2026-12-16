@@ -1,0 +1,7 @@
+# The choices GitHub offers when an issue is opened. Blank issues stay on: the app's
+# Report a bug button opens one filled in with the visit.
+blank_issues_enabled: true
+contact_links:
+  - name: The thermodynamic-reactions package
+    url: https://github.com/Yuvraj2710/thermodynamic-reactions/issues
+    about: Questions and bugs about the package itself, rather than this app, go to its repository.

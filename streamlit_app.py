@@ -53,10 +53,15 @@ st.sidebar.divider()
 context = st.session_state.get("report_context", {})
 if context.get("page") != page.title:
     context = {}
-st.sidebar.link_button(
-    "Report a bug", icon=":material/bug_report:", width="stretch",
-    url=feedback.bug_report_url(page.title, reactions.__version__, feedback.app_commit(),
-                                context.get("setup"), context.get("changed")),
-    help="Opens a bug report on GitHub, filled in with this page and its setup.")
+# A row that wraps, rather than columns, which squash on a narrow screen.
+with st.sidebar.container(horizontal=True):
+    st.link_button(
+        "Report a bug", icon=":material/bug_report:",
+        url=feedback.bug_report_url(page.title, reactions.__version__, feedback.app_commit(),
+                                    context.get("setup"), context.get("changed")),
+        help="Opens a bug report on GitHub, filled in with this page and its setup.")
+    st.link_button(
+        "Open an issue", icon=":material/add_comment:", url=feedback.CHOOSE_ISSUE,
+        help="An idea for the app, or a question: opens a new issue on GitHub.")
 st.sidebar.caption(f"thermodynamic-reactions {reactions.__version__} · [Source]({REPOSITORY})"
                    f" · [PyPI]({PYPI}) · [App source]({APP_REPOSITORY})")

@@ -13,6 +13,8 @@ from urllib.parse import quote, urlencode
 
 REPOSITORY = "https://github.com/Yuvraj2710/thermodynamic-reactions-app"
 NEW_ISSUE = f"{REPOSITORY}/issues/new"
+#: GitHub's page to choose the kind of a new issue, from the repository's templates.
+CHOOSE_ISSUE = f"{NEW_ISSUE}/choose"
 #: GitHub turns away a new-issue address much longer than this.
 LONGEST_URL = 8000
 

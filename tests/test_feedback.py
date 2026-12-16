@@ -74,3 +74,31 @@ def test_the_bug_template_has_the_sections_of_a_report():
     assert "labels: bug" in front and 'title: "Bug: "' in front
     for section in ("**What happened**", "**What you expected**", "**Steps to reproduce**"):
         assert section in body
+
+
+TEMPLATES = APP / ".github" / "ISSUE_TEMPLATE"
+
+
+def front_matter(name):
+    """The keys of a template's front matter, and its body."""
+    _, front, body = (TEMPLATES / name).read_text().split("---\n", 2)
+    keys = dict(line.split(": ", 1) for line in front.strip().splitlines())
+    return keys, body
+
+
+def test_the_issue_chooser_offers_a_template_for_each_kind():
+    assert feedback.CHOOSE_ISSUE == f"{feedback.REPOSITORY}/issues/new/choose"
+    kinds = {}
+    for path in sorted(TEMPLATES.glob("*.md")):
+        keys, body = front_matter(path.name)
+        assert {"name", "about", "title", "labels"} <= set(keys), path.name
+        assert body.strip(), path.name
+        kinds[keys["name"]] = keys["labels"]
+    assert kinds == {"Bug report": "bug", "Feature request": "enhancement", "Question": "question"}
+
+
+def test_the_chooser_keeps_blank_issues_and_points_to_the_package():
+    config = (TEMPLATES / "config.yml").read_text()
+    # The Report a bug button opens a blank issue, filled in through its address.
+    assert "blank_issues_enabled: true" in config
+    assert "url: https://github.com/Yuvraj2710/thermodynamic-reactions/issues" in config
