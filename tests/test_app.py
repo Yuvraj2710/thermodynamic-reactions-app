@@ -78,6 +78,17 @@ def bug_report(at):
     return body.splitlines()
 
 
+def test_the_sidebar_ends_with_a_row_to_report_a_bug_and_open_an_issue():
+    import feedback
+    at = start()
+    buttons = at.sidebar.get("link_button")
+    assert [button.proto.label for button in buttons] == ["Report a bug", "Open an issue"]
+    assert buttons[1].proto.url == feedback.CHOOSE_ISSUE
+    row = next(block for block in at.sidebar.children.values()
+               if block.type == "flex_container" and len(block.get("link_button")) == 2)
+    assert row.proto.flex_container.wrap
+
+
 def test_every_page_has_a_button_to_report_a_bug():
     at = start()
     assert "- Page: Model equations" in bug_report(at)
