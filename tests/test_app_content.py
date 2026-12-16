@@ -194,7 +194,7 @@ def test_the_symbol_table_has_a_row_for_each_symbol():
     for options in covering():
         table = me.symbol_table(options).splitlines()
         assert len(table) == 2 + len(me.symbols(options))
-        columns = 5 if options.column else 4
+        columns = (5 if options.column else 4) + 1   # and Used in
         assert all(row.count(" | ") == columns - 1 for row in table[:1] + table[2:])
 
 
@@ -675,3 +675,54 @@ def test_a_run_finishes_with_each_constant_at_either_end_of_its_range(options):
         for value in (field.low, field.high):
             constants = me.from_shown(options, shown | {name: value})
             me.run_script(me.python_script(options, constants=constants))
+
+
+# ── equation numbers ─────────────────────────────────────────────────────────
+
+def test_the_equations_of_a_setup_count_from_one_in_page_order():
+    for options in covering():
+        found = me.numbered(options)
+        assert [section for section, _ in found] == me.sections(options)
+        numbers = [n for section, ns in found for n in ns]
+        assert numbers == list(range(1, len(numbers) + 1)), options
+        assert all(len(ns) == len(section.equations) for section, ns in found)
+
+
+def test_a_reference_to_another_equation_names_its_number():
+    for options in covering():
+        for section, _ in me.numbered(options):
+            assert "[eq:" not in section.text + section.after, (options, section.title)
+    options = me.Options(setting="energy_balance")
+    found = dict((section.title, numbers) for section, numbers in me.numbered(options))
+    balances = me.sections(options)[0]
+    assert balances.after == ("The temperature follows the energy balance below, "
+                              f"equation ({found['Energy balance'][0]}).")
+
+
+def test_each_symbol_is_used_in_the_equations_of_the_sections_that_declare_it():
+    for options in covering():
+        where = me.used_in(options)
+        assert set(where) == {symbol.tex for symbol in me.symbols(options)}
+        for symbol in me.symbols(options):
+            expected = sorted({n for section, numbers in me.numbered(options)
+                               if symbol.tex in {s.tex for s in section.symbols}
+                               for n in numbers})
+            assert sorted(where[symbol.tex]) == expected, (options, symbol.tex)
+            assert expected, (options, symbol.tex)
+
+
+def test_equation_numbers_read_as_a_list_with_ranges():
+    assert me.numbers_text([3]) == "(3)"
+    assert me.numbers_text([1, 2]) == "(1), (2)"
+    assert me.numbers_text([7, 1, 2, 3, 5]) == "(1)–(3), (5), (7)"
+    assert me.tagged("a = b", 4) == r"a = b \tag{4}"
+
+
+def test_the_latex_numbers_each_equation_as_the_page_does():
+    for options in covering():
+        document = me.latex_document(options)
+        assert r"\begin{equation*}" not in document
+        total = sum(len(section.equations) for section in me.sections(options))
+        assert document.count(r"\begin{equation}") == total
+        assert re.findall(r"\\label\{eq:(\d+)\}", document) == [str(n) for n in range(1, total + 1)]
+        assert "& Used in" in document

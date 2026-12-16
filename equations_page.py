@@ -591,12 +591,12 @@ with equations_tab:
 
     charge = st.session_state.get("law_charge") or 1
     found_laws = laws(options, charge, constants) if show_laws else {}
-    for section in me.sections(options):
+    for section, numbers in me.numbered(options):
         st.subheader(section.title)
         if describe and section.text:
             st.markdown(section.text)
-        for equation in section.equations:
-            st.latex(equation)
+        for equation, number in zip(section.equations, numbers):
+            st.latex(me.tagged(equation, number))
             if show_source:
                 st.code(equation, language="latex")
         if describe and section.after:

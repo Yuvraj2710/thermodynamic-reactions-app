@@ -341,7 +341,7 @@ def _batch_balances(o: Options) -> Section:
               Symbol("t", "time", r"\mathrm{s}", "simulate:t_span"))
     prescribed = r"c_k(t) = \hat{c}_k(t) \quad \text{for each prescribed species } k"
     energy = o.setting == "energy_balance"
-    after = ("The temperature follows the energy balance below." if energy
+    after = ("The temperature follows the energy balance below, [eq:Energy balance]." if energy
              else _temperature_text(o))
     if o.kinetic:
         return Section(
@@ -923,7 +923,67 @@ def sections(options: Options) -> list[Section]:
         found.append(_rate_constant(o))
     if not o.column and o.reaction != "enzymatic":
         found.append(_state_of_rest(o))
+    return _referred(found)
+
+
+#: A reference in a section's text to the first equation of another section, by title.
+_REFERENCE = re.compile(r"\[eq:([^\]]+)\]")
+
+
+def _first_numbers(found: list[Section]) -> dict[str, int]:
+    """The number of the first equation of each section, by title."""
+    first, number = {}, 1
+    for section in found:
+        first[section.title] = number
+        number += len(section.equations)
+    return first
+
+
+def _referred(found: list[Section]) -> list[Section]:
+    """The sections with each reference to another section's equation as its number."""
+    first = _first_numbers(found)
+
+    def number(match: re.Match) -> str:
+        return f"equation ({first[match.group(1)]})"
+    return [replace(section, text=_REFERENCE.sub(number, section.text),
+                    after=_REFERENCE.sub(number, section.after)) for section in found]
+
+
+def numbered(options: Options) -> list[tuple[Section, list[int]]]:
+    """The sections of a setup, each with the numbers of its equations: they count from
+    1 in the order of the page."""
+    found = sections(options)
+    first = _first_numbers(found)
+    return [(section, list(range(first[section.title], first[section.title] + len(section.equations))))
+            for section in found]
+
+
+def tagged(equation: str, number: int) -> str:
+    """An equation with its number, as KaTeX and LaTeX's amsmath show it."""
+    return rf"{equation} \tag{{{number}}}"
+
+
+def used_in(options: Options) -> dict[str, list[int]]:
+    """The numbers of the equations each symbol is used in, by its TeX: those of the
+    sections that declare it."""
+    found: dict[str, list[int]] = {}
+    for section, numbers in numbered(options):
+        for symbol in section.symbols:
+            found.setdefault(symbol.tex, [])
+            found[symbol.tex] += [n for n in numbers if n not in found[symbol.tex]]
     return found
+
+
+def numbers_text(numbers: list[int]) -> str:
+    """Equation numbers as a list, with a run of three or more as a range: (1), (3)–(5)."""
+    runs: list[list[int]] = []
+    for number in sorted(numbers):
+        if runs and number == runs[-1][-1] + 1:
+            runs[-1].append(number)
+        else:
+            runs.append([number])
+    return ", ".join(f"({run[0]})–({run[-1]})" if len(run) > 2
+                     else ", ".join(f"({n})" for n in run) for run in runs)
 
 
 def symbols(options: Options) -> list[Symbol]:
@@ -954,8 +1014,9 @@ def symbol_table(options: Options, link: Optional[Callable[[str], Optional[str]]
     link gives the address that documents a public name of the package, or None; with
     it, each Python reference links there."""
     o = normalise(options)
-    head = ["Symbol", "Meaning", "Unit", "Python"] + (["Solver field"] if o.column else [])
+    head = ["Symbol", "Meaning", "Unit", "Python"] + (["Solver field"] if o.column else []) + ["Used in"]
     rows = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    where = used_in(o)
     for symbol in symbols(o):
         python = f"`{python_name(symbol.python)}`" if symbol.python else ""
         address = link(reference_name(symbol.python)) if symbol.python and link else None
@@ -965,6 +1026,7 @@ def symbol_table(options: Options, link: Optional[Callable[[str], Optional[str]]
                  python]
         if o.column:
             cells.append(", ".join(f"`{name}`" for name in symbol.field.split(", ") if name))
+        cells.append(numbers_text(where[symbol.tex]))
         rows.append("| " + " | ".join(cells) + " |")
     return "\n".join(rows)
 
@@ -1143,24 +1205,28 @@ def latex_document(options: Options) -> str:
         _tex_text(summary(o)),
         "",
     ]
-    for section in sections(o):
+    for section, numbers in numbered(o):
         lines += [r"\section*{" + _tex_escape(section.title) + "}", ""]
         if section.text:
             lines += [_tex_text(section.text), ""]
-        for equation in section.equations:
-            lines += [r"\begin{equation*}", equation, r"\end{equation*}"]
+        for equation, number in zip(section.equations, numbers):
+            lines += [r"\begin{equation}", equation, rf"\label{{eq:{number}}}", r"\end{equation}"]
         if section.after:
             lines += ["", _tex_text(section.after)]
         lines.append("")
     # The meanings and the Python names wrap, so that the table fits between the margins
     lines += [r"\section*{Symbols}", r"\begingroup\small",
-              r"\begin{longtable}{@{}l >{\raggedright\arraybackslash}p{5.0cm} l "
-              r">{\raggedright\arraybackslash}p{5.8cm}@{}}",
-              r"\toprule", r"Symbol & Meaning & Unit & Python \\", r"\midrule", r"\endhead"]
+              r"\begin{longtable}{@{}l >{\raggedright\arraybackslash}p{3.4cm} l "
+              r">{\raggedright\arraybackslash}p{5.8cm} >{\raggedright\arraybackslash}p{1.6cm}@{}}",
+              r"\toprule", r"Symbol & Meaning & Unit & Python & Used in \\", r"\midrule",
+              r"\endhead"]
+    where = used_in(o)
     for symbol in symbols(o):
         unit = f"${symbol.unit}$" if symbol.unit else "--"
         python = _tex_code(python_name(symbol.python)) if symbol.python else ""
-        lines.append(f"${symbol.tex}$ & {_tex_text(symbol.meaning)} & {unit} & {python} \\\\")
+        used = numbers_text(where[symbol.tex]).replace("–", "--")
+        lines.append(f"${symbol.tex}$ & {_tex_text(symbol.meaning)} & {unit} & {python} & "
+                     f"{used} \\\\")
     lines += [r"\bottomrule", r"\end{longtable}", r"\endgroup", ""]
     found = references(o)
     if found:

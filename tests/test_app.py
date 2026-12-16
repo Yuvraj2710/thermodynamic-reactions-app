@@ -42,10 +42,16 @@ def texts(at):
     return [element.value for element in at.main.markdown]
 
 
-def equations(at):
-    """The equations of the page, as given to st.latex, which wraps each in $$ lines."""
+def tagged_equations(at):
+    """The equations of the page with their numbers, as given to st.latex, which wraps
+    each in $$ lines."""
     return [re.fullmatch(r"\$\$\n(.*)\n\$\$", latex.value, flags=re.S).group(1)
             for latex in at.main.latex]
+
+
+def equations(at):
+    """The equations of the page without their numbers."""
+    return [re.sub(r" \\tag\{\d+\}$", "", equation) for equation in tagged_equations(at)]
 
 
 def script(at):
@@ -290,6 +296,15 @@ def test_an_example_sets_up_the_sidebar(name):
     assert at.sidebar.selectbox(key="option_setting").value == options.setting
     # The menu clears, so it names no setup the visitor goes on to change
     assert at.sidebar.selectbox(key="example").value is None
+
+
+def test_each_equation_shows_its_number():
+    at = start()
+    expected = [me.tagged(equation, number) for section, numbers in me.numbered(me.Options())
+                for equation, number in zip(section.equations, numbers)]
+    assert tagged_equations(at) == expected
+    table = next(markdown.value for markdown in at.tabs[1].markdown if markdown.value.startswith("|"))
+    assert table.splitlines()[0].endswith("| Used in |")
 
 
 def test_the_latex_of_each_equation_shows_to_copy():
