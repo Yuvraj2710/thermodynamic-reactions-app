@@ -379,6 +379,68 @@ def test_the_law_charts_can_be_turned_off():
     assert not charts(at)
 
 
+def page_pauses(monkeypatch):
+    """The pauses of the model equations page: stlite turns its time.sleep into an
+    asyncio.sleep, while AppTest's own sleeps go on as they are."""
+    import time
+
+    pauses, sleep = [], time.sleep
+
+    def recorded(seconds):
+        if sys._getframe(1).f_code.co_filename.endswith("equations_page.py"):
+            pauses.append(seconds)
+        else:
+            sleep(seconds)
+
+    monkeypatch.setattr(time, "sleep", recorded)
+    return pauses
+
+
+def test_in_the_browser_the_page_pauses_before_its_first_chart(monkeypatch):
+    # stlite sends the page on when the script pauses: the equations above the first
+    # chart, and the sidebar, show while the package draws the chart.
+    monkeypatch.setattr(me, "IN_BROWSER", True)
+    pauses = page_pauses(monkeypatch)
+    at = start()
+    assert not at.exception
+    assert len(pauses) == 1 and pauses[0] <= 0.1
+    assert charts(at)
+
+
+def test_out_of_the_browser_the_page_does_not_pause(monkeypatch):
+    pauses = page_pauses(monkeypatch)
+    assert not start().exception
+    assert not pauses
+
+
+def test_the_first_equations_need_neither_the_package_pandas_nor_altair():
+    # In a fresh interpreter: the page reaches its pause before it imports them, which
+    # take seconds in the browser.
+    probe = f"""
+import sys, time
+sys.path.insert(0, {str(APP)!r})
+import model_equations as me
+from streamlit.testing.v1 import AppTest
+me.IN_BROWSER = True
+loaded, sleep = [], time.sleep
+def recorded(seconds):
+    if sys._getframe(1).f_code.co_filename.endswith("equations_page.py"):
+        loaded.append(sorted(m for m in ("reactions", "pandas", "altair") if m in sys.modules))
+    else:
+        sleep(seconds)
+time.sleep = recorded
+at = AppTest.from_file({str(APP / "streamlit_app.py")!r}, default_timeout=60).run()
+assert not at.exception, at.exception
+print(loaded)
+"""
+    import subprocess
+
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True,
+                            timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.strip().splitlines()[-1] == "[[]]"
+
+
 def test_running_a_batch_plots_the_concentrations():
     at = start()
     assert not run_charts(at)

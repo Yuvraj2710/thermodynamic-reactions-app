@@ -15,6 +15,7 @@ import io
 import json
 import math
 import re
+import sys
 import textwrap
 import threading
 import warnings
@@ -25,6 +26,9 @@ import numpy as np
 
 R = 8.314462618  # J/(mol K), the gas constant the package uses
 T_REF = 298.15   # K
+
+#: Whether the app runs in the browser, on Pyodide, as the site has it.
+IN_BROWSER = sys.platform == "emscripten"
 
 SETTINGS = {
     "batch": "Batch at a set temperature",
@@ -1898,14 +1902,28 @@ def laws(options: Options, charge: int = 1,
     The activity coefficients are drawn for an ion of the given charge, and the constants
     of the reaction are those given, by default those of constants()."""
     o = normalise(options)
+    drawn = {"activity": lambda: _activity_law(o, charge),
+             "equilibrium_constant": lambda: _equilibrium_constant_law(o, constants),
+             "rate_constant": lambda: _rate_constant_law(o, constants)}
+    return {title: drawn[kind]() for kind, title in _laws(o)}
+
+
+def _laws(o: Options) -> list[tuple[str, str]]:
+    """The kind of each law a setup has a chart of, with the title of its section."""
     found = []
     if o.activity_model != "ideal":
-        found.append(_activity_law(o, charge))
+        found.append(("activity", _activity_coefficients(o).title))
     if o.has_equilibrium_constant:
-        found.append(_equilibrium_constant_law(o, constants))
+        found.append(("equilibrium_constant", _equilibrium_constant(o).title))
     if o.has_rate_constant:
-        found.append(_rate_constant_law(o, constants))
-    return {law.section: law for law in found}
+        found.append(("rate_constant", _rate_constant(o).title))
+    return found
+
+
+def law_sections(options: Options) -> list[str]:
+    """The titles of the sections laws() draws a chart for, in their order, without
+    drawing them: drawing takes the package, which takes a moment to import."""
+    return [title for _, title in _laws(normalise(options))]
 
 
 # ── runs kept to compare ─────────────────────────────────────────────────────
