@@ -48,6 +48,8 @@ page = st.navigation([
             url_path="getting-started"),
     st.Page("equations_page.py", title="Model equations", icon=":material/function:",
             default=True),
+    st.Page("buffers_page.py", title="Buffers", icon=":material/water_drop:",
+            url_path="buffers"),
     st.Page("reference_page.py", title="API reference", icon=":material/menu_book:",
             url_path="api-reference"),
 ])

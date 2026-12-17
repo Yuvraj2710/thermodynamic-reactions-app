@@ -55,7 +55,7 @@ def test_site_mounts_every_script_and_module(site):
 
 def test_each_page_has_an_address(site):
     addresses = re.findall(r'url_path="([^"]+)"', (APP / "streamlit_app.py").read_text())
-    assert addresses == ["getting-started", "api-reference"]
+    assert addresses == ["getting-started", "buffers", "api-reference"]
     page = (site / "index.html").read_text()
     assert re.search(r"const pages = (\[.*\]);", page)[1] == json.dumps(addresses)
     for address in addresses:

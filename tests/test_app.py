@@ -127,18 +127,18 @@ def test_the_getting_started_page_explains_the_package_and_the_app():
     assert at.title[0].value == "Getting started"
     headers = [header.value for header in at.header]
     assert headers == ["How this app works", "Reading the equations", "Running the model",
-                       "Start from an example", "More"]
+                       "Buffers", "Start from an example", "More"]
     text = " ".join(texts(at))
     for words in ("Where the reaction runs", "ThermodynamicReaction", "MassActionReaction",
                   "EnzymaticReaction", "kinetic", "Symbols", "API reference", "Jupyter notebook",
-                  "sweep", "README"):
+                  "sweep", "README", "titration curve"):
         assert words in text, words
 
 
 def test_the_getting_started_page_comes_first_in_the_navigation():
     source = (APP / "streamlit_app.py").read_text()
     pages = re.findall(r'st\.Page\("([a-z_]+)\.py"', source)
-    assert pages == ["getting_started_page", "equations_page", "reference_page"]
+    assert pages == ["getting_started_page", "equations_page", "buffers_page", "reference_page"]
     # The model equations page stays at the address of the site, where shared links point.
     assert re.search(r'"equations_page\.py"[^)]*default=True', source)
 
@@ -977,3 +977,106 @@ def test_a_highlight_leaves_code_math_and_links_alone():
         "and :orange-background[Rate].")
     assert ar.highlight(text, "") == text
     assert ar.highlight(text, "a [b]") == text
+
+
+# ── the buffers page ─────────────────────────────────────────────────────────
+
+import buffers as bf
+
+BUFFER_CHARTS = {"Fraction of each form by pH", "pH by titrant added", "Buffer capacity by pH"}
+
+
+def buffers_page(query=None):
+    at = AppTest.from_file(str(APP / "streamlit_app.py"), default_timeout=60)
+    at.run()
+    # The address a visit to the page opens at.
+    at.query_params.clear()
+    for name, value in (query or {}).items():
+        at.query_params[name] = value
+    return at.switch_page("buffers_page.py").run()
+
+
+def buffer_script(at):
+    return at.main.code[0].value.strip()
+
+
+def metrics(at):
+    return {metric.label: metric.value for metric in at.main.metric}
+
+
+@pytest.mark.parametrize("name", list(bf.BUFFERS))
+def test_each_buffer_draws_its_three_charts(name):
+    at = buffers_page()
+    at.sidebar.selectbox(key="buffer_buffer").select(name).run()
+    assert not at.exception and not at.error
+    assert at.title[0].value == "Buffers"
+    assert set(charts(at)) == BUFFER_CHARTS
+    found = bf.run(bf.script(bf.Setup(buffer=name)))
+    assert metrics(at)["pH as made up"] == f"{found.pH:.2f}"
+    # Every chart says what it shows, in its caption too, and has its data as a table.
+    assert all(shown for _, shown in described(at).values())
+    assert len(data_tables(at)) == 3
+    # The script on show is the one that drew the charts.
+    assert buffer_script(at) == bf.script(bf.Setup(buffer=name)).strip()
+    assert dict(at.query_params) == bf.to_query(bf.Setup(buffer=name))
+
+
+def test_the_buffer_follows_the_sidebar():
+    at = buffers_page()
+    assert metrics(at)["pKa2 at 25 °C"] == "7.198"
+    at.sidebar.slider(key="buffer_celsius").set_value(37.0).run()
+    at.sidebar.number_input(key="buffer_salt").set_value(250.0).run()
+    at.sidebar.selectbox(key="buffer_made_from").select(2).run()
+    at.sidebar.selectbox(key="buffer_activity").select("sit").run()
+    chosen = bf.Setup(made_from=2, salt=250.0, T=310.15, activity="sit")
+    assert not at.exception
+    assert buffer_script(at) == bf.script(chosen).strip()
+    assert metrics(at)["pKa2 at 37 °C"] == f"{bf.pKas('phosphate', 310.15)[1]:.3f}"
+    assert dict(at.query_params) == bf.to_query(chosen)
+    # A Na2HPO4 buffer is titrated with NaOH; the visitor can turn to HCl.
+    at.main.get("button_group")[0].set_value("HCl").run()
+    assert "0.1 M HCl" in described(at)["pH by titrant added"][0]
+    # The reset takes it all back.
+    at.sidebar.button(key="buffer_reset").click().run()
+    assert buffer_script(at) == bf.script(bf.Setup()).strip()
+
+
+def test_another_buffer_starts_from_its_own_form():
+    at = buffers_page()
+    at.sidebar.selectbox(key="buffer_made_from").select(3).run()
+    at.sidebar.selectbox(key="buffer_buffer").select("tris").run()
+    assert not at.exception
+    assert at.sidebar.selectbox(key="buffer_made_from").value == bf.BUFFERS["tris"].made_from
+
+
+def test_the_buffers_page_opens_at_the_setup_its_address_names():
+    query = {"buffer": "citrate", "from": "HCit-2", "celsius": "10", "total": "20"}
+    at = buffers_page(query)
+    assert not at.exception
+    assert buffer_script(at) == bf.script(bf.from_query(query)).strip()
+
+
+def test_the_buffer_outlasts_a_visit_to_another_page():
+    at = buffers_page()
+    at.sidebar.selectbox(key="buffer_buffer").select("mops").run()
+    at.switch_page("reference_page.py").run()
+    at.switch_page("buffers_page.py").run()
+    assert at.sidebar.selectbox(key="buffer_buffer").value == "mops"
+
+
+def test_a_bug_report_from_the_buffers_page_names_its_setup():
+    at = buffers_page()
+    at.sidebar.selectbox(key="buffer_buffer").select("hepes").run()
+    context = at.session_state["report_context"]
+    assert context["page"] == "Buffers"
+    assert context["setup"].endswith("?buffer=hepes")
+
+
+def test_a_failed_buffer_script_says_so(monkeypatch):
+    def fails(code):
+        raise rx.ConvergenceError("no convergence")
+
+    monkeypatch.setattr(bf, "run", fails)
+    at = buffers_page({"buffer": "acetate", "total": "123"})
+    assert "The script failed: ConvergenceError: no convergence" in at.error[0].value
+    assert not charts(at)

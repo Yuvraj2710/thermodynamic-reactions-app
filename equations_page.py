@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 import streamlit as st
 
 import model_equations as me
+from charts import described
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -335,15 +336,6 @@ def laws(options: me.Options, charge: int, constants: me.Constants) -> dict:
 
 #: The charges the activity coefficients can be drawn for.
 CHARGES = (1, 2, 3)
-
-
-def described(chart, summary: str, table: "pd.DataFrame") -> None:
-    """A chart with what it shows in words, for those who cannot see it: its summary as
-    the description a screen reader reads and as a caption, and its data as a table."""
-    st.altair_chart(chart.properties(description=summary), width="stretch")
-    st.caption(summary)
-    with st.expander("Show the data", icon=":material/table:"):
-        st.dataframe(table, hide_index=True, width="stretch")
 
 
 def _runs_summary(runs: dict, summary) -> str:
