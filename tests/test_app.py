@@ -777,6 +777,14 @@ def test_the_rows_of_the_page_wrap_rather_than_squash():
 def test_long_equations_and_wide_tables_scroll_in_their_own_box():
     style = start().get("html")[0].proto.body
     assert re.search(r"\.katex-display \{[^}]*overflow-x: auto", style)
+    # An equation's box takes the whole width, so its number sits clear of it at the right
+    assert re.search(r'div:has\(> \[data-testid="stMarkdownContainer"\] > \.katex-display\),\s*'
+                     r'\[data-testid="stMarkdownContainer"\]:has\(> \.katex-display\) '
+                     r'\{[^}]*width: 100%', style)
+    # and its number follows the equation in a row, so a long equation scrolls, rather
+    # than run under a number pinned to the right edge
+    assert re.search(r"\.katex-html:has\(> \.tag\) \{[^}]*display: flex", style)
+    assert re.search(r"> \.tag \{[^}]*position: static; margin-left: auto", style)
     assert re.search(r"table \{[^}]*overflow-x: auto", style)
 
 
