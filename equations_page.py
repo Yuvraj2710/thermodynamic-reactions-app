@@ -1,18 +1,23 @@
 """The model equations page: pick a reaction setup in the sidebar and read its equations.
 
 The content comes from model_equations, which the tests check without Streamlit.
+
+The package, pandas and Altair take a while to import in the browser, so the page
+imports them where it first needs them, after it has shown its first equations.
 """
 
 import io
+import time
 from dataclasses import asdict, fields
+from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
-import altair as alt
-import pandas as pd
-import reactions as rx
 import streamlit as st
 
 import model_equations as me
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 # The sidebar under its headings. The choices for an option depend only on those above it.
 SIDEBAR = (
@@ -317,6 +322,8 @@ def condition_inputs(options: me.Options, run: me.Conditions) -> None:
 
 def reference_link(name: str) -> "str | None":
     """The address of the API reference at a public name of the package."""
+    import reactions as rx
+
     return f"api-reference?{urlencode({'name': name})}" if name in rx.__all__ else None
 
 
@@ -330,7 +337,7 @@ def laws(options: me.Options, charge: int, constants: me.Constants) -> dict:
 CHARGES = (1, 2, 3)
 
 
-def described(chart, summary: str, table: pd.DataFrame) -> None:
+def described(chart, summary: str, table: "pd.DataFrame") -> None:
     """A chart with what it shows in words, for those who cannot see it: its summary as
     the description a screen reader reads and as a caption, and its data as a table."""
     st.altair_chart(chart.properties(description=summary), width="stretch")
@@ -348,6 +355,9 @@ def _runs_summary(runs: dict, summary) -> str:
 
 def law_chart(law: me.Law) -> None:
     """A chart of a constitutive law: the setup's model over the faint others."""
+    import altair as alt
+    import pandas as pd
+
     data = pd.DataFrame(law.rows, columns=["x", "model", "value"])
     chosen = alt.datum.model == law.chosen
     scale = alt.Scale(type="log") if law.log_y else alt.Scale(zero=False)
@@ -403,8 +413,10 @@ def _clear() -> None:
     kept_runs().clear()
 
 
-def _long(runs: dict, unit: str) -> pd.DataFrame:
+def _long(runs: dict, unit: str) -> "pd.DataFrame":
     """The concentrations of runs by label, a row to a point, in unit."""
+    import pandas as pd
+
     factor = me.UNITS[unit]
     return pd.DataFrame([(label, t, name, value * factor)
                          for label, found in runs.items()
@@ -415,6 +427,9 @@ def _long(runs: dict, unit: str) -> pd.DataFrame:
 
 def run_charts(runs: dict) -> None:
     """Charts over time of the runs by label: the run on show solid, those kept dashed."""
+    import altair as alt
+    import pandas as pd
+
     labels = list(runs)
     dash = alt.StrokeDash("run:N", title=None, sort=labels,
                           scale=alt.Scale(domain=labels, range=DASHES[:len(labels)]),
@@ -520,6 +535,9 @@ def _swept(key: tuple, rows: list, failed: list) -> None:
 
 def sweep(options: me.Options, run: me.Conditions, constants: me.Constants) -> None:
     """Run the batch at each value of a condition over a range, and plot where it ends."""
+    import altair as alt
+    import pandas as pd
+
     with st.expander("Sweep a condition", icon=":material/linear_scale:"):
         st.caption("Run the script once for each value of one condition, the others as "
                    "set above, and plot the concentrations at the end of each run.")
@@ -662,7 +680,8 @@ with equations_tab:
         st.markdown("\n".join(f"- {text}" for text in me.assumptions(options)))
 
     charge = st.session_state.get("law_charge") or 1
-    found_laws = laws(options, charge, constants) if show_laws else {}
+    law_sections = me.law_sections(options) if show_laws else []
+    found_laws = {}
     for section, numbers in me.numbered(options):
         st.subheader(section.title)
         if describe and section.text:
@@ -673,6 +692,14 @@ with equations_tab:
                 st.code(equation, language="latex")
         if describe and section.after:
             st.markdown(section.after)
+        if section.title in law_sections and not found_laws:
+            # The first chart takes the package, pandas and Altair, which take seconds to
+            # import in the browser. stlite sends the page on only when the script pauses,
+            # and turns this sleep into one: the visitor reads the equations so far, and
+            # can use the sidebar, while they load.
+            if me.IN_BROWSER:
+                time.sleep(0.05)
+            found_laws = laws(options, charge, constants)
         law = found_laws.get(section.title)
         if law is not None:
             if law.section.startswith("Activity coefficients"):

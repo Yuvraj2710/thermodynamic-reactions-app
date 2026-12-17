@@ -387,6 +387,11 @@ def test_a_setup_plots_the_laws_it_uses_under_their_sections():
         assert ("Rate constant by temperature" in kinds) == o.has_rate_constant
 
 
+def test_the_sections_with_a_law_are_known_without_drawing_it():
+    for options in me.all_options():
+        assert me.law_sections(options) == list(me.laws(options)), options
+
+
 def law(options, title, charge=1):
     """The chart of a setup's law with the given title."""
     return next(law for law in me.laws(options, charge).values() if law.title == title)

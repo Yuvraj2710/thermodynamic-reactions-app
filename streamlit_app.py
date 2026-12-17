@@ -18,8 +18,6 @@ if str(APP) not in sys.path:
 
 import streamlit as st
 
-import reactions
-
 import feedback
 
 REPOSITORY = "https://github.com/Yuvraj2710/thermodynamic-reactions"
@@ -54,6 +52,10 @@ page = st.navigation([
             url_path="api-reference"),
 ])
 page.run()
+
+# The package once the page has run: the model equations page shows its first equations
+# before it imports the package, which takes a while in the browser.
+import reactions  # noqa: E402
 
 st.sidebar.divider()
 # What the page on show knows of the visit, for a bug report: a page leaves its setup
