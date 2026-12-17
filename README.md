@@ -15,7 +15,9 @@ temperature dependence. A symbol table names the argument that gives each symbol
 the page downloads as LaTeX, and as a script that builds the model, which the page runs
 for a batch. The **Buffers** page draws the speciation, titration curve and buffer
 capacity of the buffers in `reactions.common`, at a temperature and salt of your choice,
-with the script that works them out. The **API reference** page has the package's public names from their
+with the script that works them out. The **Fit to data** page fits k_f, K and the
+activation energy of a reaction to measured concentrations, the sample's or your own
+CSV, with `rx.fit`. The **API reference** page has the package's public names from their
 docstrings, searchable.
 
 ## Running it locally
