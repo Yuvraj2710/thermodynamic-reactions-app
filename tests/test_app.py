@@ -127,18 +127,20 @@ def test_the_getting_started_page_explains_the_package_and_the_app():
     assert at.title[0].value == "Getting started"
     headers = [header.value for header in at.header]
     assert headers == ["How this app works", "Reading the equations", "Running the model",
-                       "Buffers", "Start from an example", "More"]
+                       "Buffers", "Fit to data", "Start from an example", "More"]
     text = " ".join(texts(at))
     for words in ("Where the reaction runs", "ThermodynamicReaction", "MassActionReaction",
                   "EnzymaticReaction", "kinetic", "Symbols", "API reference", "Jupyter notebook",
-                  "sweep", "README", "titration curve"):
+                  "sweep", "README", "titration curve",
+                  "least squares"):
         assert words in text, words
 
 
 def test_the_getting_started_page_comes_first_in_the_navigation():
     source = (APP / "streamlit_app.py").read_text()
     pages = re.findall(r'st\.Page\("([a-z_]+)\.py"', source)
-    assert pages == ["getting_started_page", "equations_page", "buffers_page", "reference_page"]
+    assert pages == ["getting_started_page", "equations_page", "buffers_page", "fit_page",
+                     "reference_page"]
     # The model equations page stays at the address of the site, where shared links point.
     assert re.search(r'"equations_page\.py"[^)]*default=True', source)
 
@@ -1080,3 +1082,90 @@ def test_a_failed_buffer_script_says_so(monkeypatch):
     at = buffers_page({"buffer": "acetate", "total": "123"})
     assert "The script failed: ConvergenceError: no convergence" in at.error[0].value
     assert not charts(at)
+
+
+# ── the fit to data page ─────────────────────────────────────────────────────
+
+import fit_data as fd
+
+
+def fit_page():
+    at = start()
+    return at.switch_page("fit_page.py").run()
+
+
+def test_the_fit_page_shows_the_sample_before_a_fit():
+    at = fit_page()
+    assert not at.exception and not at.error
+    assert at.title[0].value == "Fit to data"
+    assert set(charts(at)) == {"The measurements"}
+    assert all(shown for _, shown in described(at).values())
+    assert at.main.code[0].value.strip() == fd.script(fd.Setup(), fd.sample()).strip()
+    assert at.session_state["report_context"]["changed"] == "the sample data"
+
+
+def test_fitting_the_sample_finds_the_true_values():
+    at = fit_page()
+    at.button(key="fit_run").click().run()
+    assert not at.exception and not at.error
+    assert set(charts(at)) == {"The measurements and the fit", "Residuals"}
+    assert all(shown for _, shown in described(at).values())
+    table = at.main.dataframe[0].value
+    assert list(table["Value"]) == [p.label + (" (kJ/mol)" if n == "Ea" else "")
+                                    for n, p in fd.PARAMETERS.items()]
+    assert (table["Off by (standard errors)"] < 2).all()
+    # A change to the inputs asks for the fit again.
+    at.number_input(key="fit_value_Ea").set_value(60.0).run()
+    assert "press Fit to fit again" in at.info[0].value
+    assert set(charts(at)) == {"The measurements"}
+
+
+def test_ea_needs_runs_at_more_than_one_temperature():
+    at = fit_page()
+    at.radio(key="fit_source").set_value("upload").run()
+    at.session_state["fit_kept"]["upload"] = ("one.csv", "t,c\n0,100\n600,60\n1200,40\n2400,25\n")
+    at.run()
+    assert at.checkbox(key="fit_on_Ea").disabled
+    assert "initial={\"log10_kf\": -0.5, \"log10_K\": 0}" in at.main.code[0].value
+    assert at.session_state["report_context"]["changed"] == "an uploaded file of 4 measurements"
+
+
+def test_a_malformed_upload_says_what_is_wrong():
+    at = fit_page()
+    at.radio(key="fit_source").set_value("upload").run()
+    assert "Upload a CSV" in at.info[0].value
+    at.session_state["fit_kept"]["upload"] = ("bad.csv", "t,c\n0,1\n5,lots\n")
+    at.run()
+    assert not at.exception
+    assert at.error[0].value == "bad.csv cannot be fitted: Row 3 has \"lots\" for c, which is not a number."
+    assert not charts(at)
+
+
+def test_a_fit_that_fails_says_so():
+    at = fit_page()
+    at.radio(key="fit_source").set_value("upload").run()
+    # Two measurements cannot fix three values.
+    at.session_state["fit_kept"]["upload"] = ("short.csv", "t,c,T\n600,60,25\n600,40,45\n")
+    at.run()
+    at.button(key="fit_run").click().run()
+    assert not at.exception
+    assert at.error[0].value.startswith(
+        "The fit failed: ValueError: 3 values cannot be fitted to 2 measurements")
+
+
+def test_nothing_to_fit_says_so():
+    at = fit_page()
+    for name in fd.PARAMETERS:
+        at.checkbox(key=f"fit_on_{name}").uncheck().run()
+    assert at.warning[0].value == "Pick at least one value to fit."
+
+
+def test_the_fit_inputs_outlast_a_visit_to_another_page():
+    at = fit_page()
+    at.number_input(key="fit_start_A").set_value(50.0).run()
+    at.number_input(key="fit_low_Ea").set_value(10.0).run()
+    at.switch_page("buffers_page.py").run()
+    at.switch_page("fit_page.py").run()
+    assert at.number_input(key="fit_start_A").value == 50.0
+    assert at.number_input(key="fit_low_Ea").value == 10.0
+    assert '"Ea": (10, inf)' in at.main.code[0].value

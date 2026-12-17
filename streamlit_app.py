@@ -50,6 +50,7 @@ page = st.navigation([
             default=True),
     st.Page("buffers_page.py", title="Buffers", icon=":material/water_drop:",
             url_path="buffers"),
+    st.Page("fit_page.py", title="Fit to data", icon=":material/insights:", url_path="fit"),
     st.Page("reference_page.py", title="API reference", icon=":material/menu_book:",
             url_path="api-reference"),
 ])

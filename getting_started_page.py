@@ -67,6 +67,13 @@ st.markdown(
     "capacity, at the temperature and salt picked, and gives the script that works them "
     "out.")
 
+st.header("Fit to data")
+st.markdown(
+    "The **Fit to data** page fits the rate constant, the equilibrium constant and the "
+    "activation energy of a reaction to measured concentrations by least squares, with "
+    "their uncertainties. Try it on the sample data, made by the model with noise added, "
+    "or upload your own as a CSV, and download the script that makes the fit.")
+
 st.header("Start from an example")
 st.caption("Each opens the model equations page at its setup.")
 
