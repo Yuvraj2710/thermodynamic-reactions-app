@@ -30,9 +30,17 @@ st.set_page_config(page_title="Thermodynamic reactions", page_icon=":material/sc
                    layout="wide")
 
 # Room for narrow screens, such as a phone's: a long equation or a wide table scrolls
-# in a box of its own, rather than push the whole page sideways. A style alone takes
-# up no space on the page.
+# in a box of its own, rather than push the whole page sideways. Streamlit centres an
+# equation by shrinking its box to the equation's width, which would put the equation's
+# number, which KaTeX sets at the right of the box, on the equation itself: the box
+# takes the whole width instead, and KaTeX centres the equation in it. A style alone
+# takes up no space on the page.
 st.html("""<style>
+div:has(> [data-testid="stMarkdownContainer"] > .katex-display),
+[data-testid="stMarkdownContainer"]:has(> .katex-display) { width: 100%; }
+.katex-display > .katex > .katex-html:has(> .tag) { display: flex; align-items: baseline; }
+.katex-display > .katex > .katex-html:has(> .tag) > .base:first-child { margin-left: auto; }
+.katex-display > .katex > .katex-html > .tag { position: static; margin-left: auto; padding-left: 1em; }
 .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.25rem 0; }
 [data-testid="stMarkdownContainer"] table { display: block; max-width: 100%; overflow-x: auto; }
 </style>""")
