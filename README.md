@@ -13,7 +13,9 @@ setup. Pick a reaction setup in the sidebar, and the **Model equations** page se
 equations the package solves for it: the balances, the rate law, the activities and the
 temperature dependence. A symbol table names the argument that gives each symbol, and
 the page downloads as LaTeX, and as a script that builds the model, which the page runs
-for a batch. The **API reference** page has the package's public names from their
+for a batch. The **Buffers** page draws the speciation, titration curve and buffer
+capacity of the buffers in `reactions.common`, at a temperature and salt of your choice,
+with the script that works them out. The **API reference** page has the package's public names from their
 docstrings, searchable.
 
 ## Running it locally

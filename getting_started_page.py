@@ -59,6 +59,14 @@ st.markdown(
     "compare it with the next, or sweep one condition over a range to see where each run "
     "ends.")
 
+st.header("Buffers")
+st.markdown(
+    "The **Buffers** page takes a buffer the package ships, with its published pKa, "
+    "enthalpy and heat capacity: acetate, phosphate, citrate, Tris, HEPES or MOPS. It "
+    "draws how the buffer divides between its forms, its titration curve and its buffer "
+    "capacity, at the temperature and salt picked, and gives the script that works them "
+    "out.")
+
 st.header("Start from an example")
 st.caption("Each opens the model equations page at its setup.")
 
