@@ -141,11 +141,33 @@ def test_the_column_settings_leave_out_what_the_bridge_refuses():
     equil = rx.ThermodynamicReaction("A <-> B", mode="equil", equilibrium_constant=K)
     with pytest.raises(ValueError, match="mode='equil'"):
         rx.to_simulator_reaction(model(equil), bound=["A", "B"])
+    mass_action = rx.MassActionReaction("A <-> B", kf=kf, kr=rx.RateConstantFixed(0.25))
+    with pytest.raises(ValueError, match="ActivityCoefficientIdeal"):
+        rx.to_simulator_reaction(model(mass_action,
+                                       activity_coefficient=rx.ActivityCoefficientDavies()))
 
     columns = [options for options in setups() if options.column]
-    assert {options.reaction for options in columns} == {"thermodynamic"}
+    assert {options.reaction for options in columns} == {"thermodynamic", "mass_action"}
     assert {options.ionic_strength_model for options in columns} == {None, "ideal", "background"}
     assert all(options.kinetic for options in columns if options.setting != "liquid")
+    assert all(options.activity_model == "ideal" for options in columns
+               if options.reaction == "mass_action")
+
+
+def test_a_mass_action_column_writes_the_constants_of_its_thermodynamic_twin():
+    # The script makes kf and kr in concentrations from the k_f and K of its reaction, and
+    # the bridge takes them back to activities, so the solver reads the constants that the
+    # ThermodynamicReaction with that k_f and K gives it, for any orders of the reaction.
+    twins = [options for options in setups() if options.column and options.reaction ==
+             "mass_action" and options.rate_constant == "fixed" and not options.sections]
+    assert {options.setting for options in twins} == set(me.COLUMN)
+    for options in twins:
+        twin = me.normalise(replace(options, reaction="thermodynamic", mode="kinetic",
+                                    equilibrium_constant="fixed"))
+        mass, thermodynamic = (me.run_script(me.python_script(o), main=False)[0]["group"]
+                               for o in (options, twin))
+        for name in ("THERMO_KFWD", "THERMO_KEQ"):
+            np.testing.assert_allclose(mass[name], thermodynamic[name], rtol=1e-5, err_msg=name)
 
 
 # ── the equations ────────────────────────────────────────────────────────────
