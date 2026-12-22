@@ -147,14 +147,16 @@ def _only(choices: dict, *keys) -> dict:
 def choices(name: str, options: Options) -> Optional[dict]:
     """The choices for one option, given the options before it, or None where it does not apply.
 
-    A column setting offers ThermodynamicReaction alone, the rate law the solver's
-    reaction model has. It offers neither the equilibrium mode for a reaction with
-    bound states nor a fixed ionic strength, which the bridge refuses.
+    A column setting offers ThermodynamicReaction and MassActionReaction, the two the
+    bridge writes to the solver's reaction model. It offers neither the equilibrium mode
+    for a reaction with bound states nor a fixed ionic strength, which the bridge refuses.
+    A MassActionReaction takes no activity coefficients in any setting, which is what the
+    bridge requires of it in the liquid.
     """
     if name == "setting":
         return SETTINGS
     if name == "reaction":
-        return _only(REACTIONS, "thermodynamic") if options.column else REACTIONS
+        return _only(REACTIONS, "thermodynamic", "mass_action") if options.column else REACTIONS
     if name == "mode":
         if options.reaction != "thermodynamic":
             return None
@@ -436,7 +438,11 @@ def _column_balances(o: Options) -> Section:
 def _column_temperature(o: Options) -> Section:
     temperature = Symbol("T", "operating temperature", U_K, "to_simulator_reaction:T",
                          "THERMO_TEMPERATURE")
-    constants = r"K_j" if not o.kinetic else r"K_j \text{ and } k_{f,j}"
+    if o.reaction == "mass_action":
+        names = [r"k_{f,j}", r"k_{r,j}"]
+    else:
+        names = [r"K_j", r"k_{f,j}"] if o.kinetic else [r"K_j"]
+    constants = r" \text{ and } ".join(names)
     if o.sections:
         return Section(
             "Temperature",
@@ -444,16 +450,15 @@ def _column_temperature(o: Options) -> Section:
             "temperature for each section of the simulation, `to_simulator_reaction` evaluates "
             f"${constants}$ at each and writes the values section by section; the simulation "
             "needs as many sections as there are temperatures.",
-            ((r"K_j^{(s)} = K_j\bigl(T^{(s)}\bigr), \qquad k_{f,j}^{(s)} = k_{f,j}\bigl(T^{(s)}\bigr),"
-              r" \qquad s = 1, \dots, n_{\mathrm{sec}}") if o.kinetic else
-             r"K_j^{(s)} = K_j\bigl(T^{(s)}\bigr), \qquad s = 1, \dots, n_{\mathrm{sec}}",),
+            (r", \qquad ".join(rf"{n}^{{(s)}} = {n}\bigl(T^{{(s)}}\bigr)" for n in names)
+             + r", \qquad s = 1, \dots, n_{\mathrm{sec}}",),
             (replace(temperature, tex="T^{(s)}", meaning="temperature of section $s$"),),
         )
     return Section(
         "Temperature",
         "The solver has no energy balance, so the temperature is a setting: "
         f"`to_simulator_reaction` evaluates ${constants}$ at it and writes them as numbers.",
-        ((r"K_j = K_j(T), \qquad k_{f,j} = k_{f,j}(T)") if o.kinetic else r"K_j = K_j(T)",),
+        (r", \qquad ".join(f"{n} = {n}(T)" for n in names),),
         (temperature,),
     )
 
@@ -555,19 +560,41 @@ def _rate_law(o: Options) -> Section:
                "constraint." if o.column else ""),
         )
     if o.reaction == "mass_action":
+        text = ("Mass action in concentrations, with forward and backward rate constants of their "
+                "own. Nothing ties $k_{f,j}/k_{r,j}$ to an equilibrium constant, and activities do "
+                "not enter. A reaction written with `->` runs one way, without the backward term.")
+        equations = [r"\varphi_j = k_{f,j}(T) \prod_{i} c_i^{\,e^{\mathrm{f}}_{ij}} - "
+                     r"k_{r,j}(T) \prod_{i} c_i^{\,e^{\mathrm{b}}_{ij}}",
+                     exponents]
+        symbols = [_rate_symbol(o),
+                   Symbol(r"k_{f,j}", "forward rate constant, in "
+                          "$\\mathrm{(mol\\,m^{-3})^{1-n}\\,s^{-1}}$ for a forward order $n$", "",
+                          "MassActionReaction:kf"),
+                   Symbol(r"k_{r,j}", "backward rate constant", "", "MassActionReaction:kr")]
+        if o.column:
+            text += (" The solver's reaction model takes the rate in activities instead, "
+                     "$a_i = c_i / c^{\\circ}_i$ with unit coefficients, with a forward constant "
+                     "$k^{\\mathrm{s}}_{f,j}$ and a backward one "
+                     "$k^{\\mathrm{s}}_{f,j} / K^{\\mathrm{s}}_j$. `to_simulator_reaction` writes "
+                     "them so that the rate stays the same, and refuses a MassActionReaction on "
+                     "the liquid under an activity model other than `ActivityCoefficientIdeal`, "
+                     "whose coefficients would change it.")
+            equations += [
+                r"k^{\mathrm{s}}_{f,j} = k_{f,j}(T) \prod_{i} "
+                r"\bigl(c^{\circ}_i\bigr)^{e^{\mathrm{f}}_{ij}}",
+                r"K^{\mathrm{s}}_j = \frac{k_{f,j}(T)}{k_{r,j}(T)} \prod_{i} "
+                r"\bigl(c^{\circ}_i\bigr)^{e^{\mathrm{f}}_{ij} - e^{\mathrm{b}}_{ij}}",
+            ]
+            symbols += [
+                Symbol(r"k^{\mathrm{s}}_{f,j}", "forward rate constant the solver reads", U_RATE,
+                       "", "THERMO_KFWD"),
+                Symbol(r"K^{\mathrm{s}}_j", "equilibrium constant the solver reads", "", "",
+                       "THERMO_KEQ"),
+                Symbol(r"c^{\circ}_i", "reference concentration of species $i$", U_C,
+                       "Species.c_ref", _phase_fields(o, "THERMO_CREF")),
+            ]
         return Section(
-            "Reaction rate",
-            "Mass action in concentrations, with forward and backward rate constants of their "
-            "own. Nothing ties $k_{f,j}/k_{r,j}$ to an equilibrium constant, and activities do "
-            "not enter. A reaction written with `->` runs one way, without the backward term.",
-            (r"\varphi_j = k_{f,j}(T) \prod_{i} c_i^{\,e^{\mathrm{f}}_{ij}} - "
-             r"k_{r,j}(T) \prod_{i} c_i^{\,e^{\mathrm{b}}_{ij}}",
-             exponents),
-            (_rate_symbol(o),
-             Symbol(r"k_{f,j}", "forward rate constant, in $\\mathrm{(mol\\,m^{-3})^{1-n}\\,s^{-1}}$ "
-                    "for a forward order $n$", "", "MassActionReaction:kf"),
-             Symbol(r"k_{r,j}", "backward rate constant", "", "MassActionReaction:kr"))
-            + _stoichiometry_symbols(o),
+            "Reaction rate", text, tuple(equations), tuple(symbols) + _stoichiometry_symbols(o),
             "The exponents default to these; `exponent_fwd` and `exponent_bwd` give others.",
         )
     base = (r"v = \frac{V_{\max}\, c_S}{K_m + c_S}" if o.rate_law == "michaelis_menten"
@@ -1432,6 +1459,31 @@ def _is_acid(ex: _Example) -> bool:
     return ex.equation == ACID.equation
 
 
+_SUPERSCRIPTS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def _orders(equation: str) -> tuple[int, int]:
+    """The forward and backward orders of a reaction such as "Ca2+ + 2 RNa <-> R2Ca + 2 Na+"."""
+    def order(side: str) -> int:
+        return sum(int(term.split()[0]) if term.split()[0].isdigit() else 1
+                   for term in side.split(" + "))
+    left, right = re.split(r" <?-> ", equation)
+    return order(left), order(right)
+
+
+def _c_power(n: int) -> str:
+    """c° to the power n, as a script's comment writes it."""
+    return "c°" + (str(n).translate(_SUPERSCRIPTS) if n > 1 else "")
+
+
+def _order_unit(n: int) -> str:
+    """The unit of a mass-action rate constant of order n, with concentrations in mol/m³."""
+    if n == 1:
+        return "1/s"
+    moles = "mol" + (str(n - 1).translate(_SUPERSCRIPTS) if n > 2 else "")
+    return f"m{str(3 * (n - 1)).translate(_SUPERSCRIPTS)}/({moles} s)"
+
+
 def _polynomial(values) -> list[str]:
     """Coefficients of a quadratic in T through values at FIT_TEMPERATURES, in ascending order."""
     return [_num(c, 10) for c in np.polyfit(FIT_TEMPERATURES, values, 2)[::-1]]
@@ -1524,11 +1576,14 @@ def _reaction_code(o: Options, ex: _Example, c: Optional[Constants] = None) -> l
         return lines + [f'reaction = rx.EnzymaticReaction("S -> P", rate{enthalpy})'
                         + ("  # J/mol" if enthalpy else "")]
     if o.reaction == "mass_action":
-        lines = ["# Mass action in concentrations: kf = k_f / c° and kr = kf / (K c°) at T_REF"]
-        lines += _rate_constant_code(o, "kf", lambda T: ex.k_f(T) / C_STANDARD, ex.Ea, "1/s")
+        n_f, n_b = _orders(ex.equation)
+        lines = [f"# Mass action in concentrations: kf = k_f / {_c_power(n_f)} and "
+                 f"kr = k_f / (K {_c_power(n_b)}) at T_REF"]
+        lines += _rate_constant_code(o, "kf", lambda T: ex.k_f(T) / C_STANDARD**n_f, ex.Ea,
+                                     _order_unit(n_f))
         lines += _rate_constant_code(o, "kr",
-                                     lambda T: ex.k_f(T) / C_STANDARD / (math.exp(ex.ln_K(T)) * C_STANDARD),
-                                     ex.Ea - ex.dH, "m³/(mol s)")
+                                     lambda T: ex.k_f(T) / (math.exp(ex.ln_K(T)) * C_STANDARD**n_b),
+                                     ex.Ea - ex.dH, _order_unit(n_b))
         enthalpy = (", enthalpy=dH" if o.setting == "energy_balance" and o.rate_constant == "fixed"
                     else "")
         if enthalpy:
@@ -1852,7 +1907,7 @@ def _equilibrium_constant_law(o: Options, c: Optional[Constants] = None) -> Law:
 def _rate_constant_law(o: Options, c: Optional[Constants] = None) -> Law:
     ex = _example(o, c)
     mass_action = o.reaction == "mass_action"
-    unit = "1/s" if mass_action else "mol/(m³ s)"
+    unit = _order_unit(_orders(ex.equation)[0]) if mass_action else "mol/(m³ s)"
     rows = []
     for form, label in RATE_CONSTANTS.items():
         kf = _built(_reaction_code(replace(o, rate_constant=form), ex, c), "kf")

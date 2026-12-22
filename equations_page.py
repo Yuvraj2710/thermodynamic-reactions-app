@@ -48,8 +48,8 @@ HELP = {
     "programme": "Let the temperature rise during the run.",
     "heat_exchange": "Exchange heat with a bath or jacket, rather than run adiabatically.",
     "sections": "Give the column a temperature for each section of the simulation.",
-    "reaction": "A column setting covers ThermodynamicReaction, the rate law the solver's "
-                "reaction model has.",
+    "reaction": "A column setting covers ThermodynamicReaction and MassActionReaction, the "
+                "two the package writes to the solver's reaction model.",
     "mode": "A kinetic reaction runs at its rate; an equilibrium reaction holds its "
             "equilibrium at every moment. A reaction with bound states is kinetic only.",
     "ph_dependent": "Scale the rate by the active fraction of an enzyme with two ionisable "
